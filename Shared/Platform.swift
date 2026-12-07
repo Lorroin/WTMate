@@ -6,7 +6,6 @@ enum AppGroup {
     static let defaults = UserDefaults(suiteName: identifier)
 
     private static let pendingKey = "pending_share_links"
-    private static let historyKey = "share_history_links"
 
     /// 分享扩展写入
     static func pushShareLink(_ text: String) {

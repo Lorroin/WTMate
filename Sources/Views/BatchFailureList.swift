@@ -95,6 +95,11 @@ struct BatchFailureList: View {
                 Button {
                     UIPasteboard.general.string = failure.url
                     copiedURL = failure.url
+                    // 2 秒后复位，否则十行全是「已复制」，看不出刚点的是哪一条
+                    Task {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        if copiedURL == failure.url { copiedURL = nil }
+                    }
                 } label: {
                     Label(copiedURL == failure.url ? "已复制" : "复制链接",
                           systemImage: copiedURL == failure.url ? "checkmark" : "doc.on.doc")

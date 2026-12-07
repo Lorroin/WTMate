@@ -4,7 +4,6 @@ import Foundation
 
 enum UA {
     static let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
-    static let ipad = "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
     static let android = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
     static let mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
     /// 抖音 App 内嵌 WebView
@@ -29,7 +28,6 @@ struct HTTPResponse {
         return String(decoding: data, as: UTF8.self)
     }
 
-    var isOK: Bool { (200...399).contains(statusCode) }
 
     func json() -> Any? {
         try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])

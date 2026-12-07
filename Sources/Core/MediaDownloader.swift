@@ -350,7 +350,9 @@ final class MediaDownloader: @unchecked Sendable {
         let ext = (filename as NSString).pathExtension
         var i = 1
         while FileManager.default.fileExists(atPath: dest.path) {
-            dest = downloadsDirectory.appendingPathComponent("\(base)-\(i).\(ext)")
+            // 没扩展名时不要拼出 "name-1." 这种结尾带点的怪名字
+            let name = ext.isEmpty ? "\(base)-\(i)" : "\(base)-\(i).\(ext)"
+            dest = downloadsDirectory.appendingPathComponent(name)
             i += 1
         }
         return dest

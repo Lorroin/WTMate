@@ -24,7 +24,7 @@ enum MediaKind: String, Codable, Hashable {
 }
 
 /// 一条可下载的媒体资源
-struct MediaAsset: Identifiable, Codable, Hashable {
+struct MediaAsset: Identifiable, Codable, Hashable, Sendable {
     var id: UUID = UUID()
     var kind: MediaKind = .video
     /// 主资源地址（视频/图片）
@@ -67,7 +67,7 @@ struct MediaAsset: Identifiable, Codable, Hashable {
 }
 
 /// 一次解析的完整结果
-struct ParseResult: Identifiable, Codable, Hashable {
+struct ParseResult: Identifiable, Codable, Hashable, Sendable {
     var id: UUID = UUID()
     var platform: String
     var title: String

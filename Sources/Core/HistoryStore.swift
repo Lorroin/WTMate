@@ -43,14 +43,25 @@ final class HistoryStore: ObservableObject {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        // 解不开就当没有：旧版本写下的结构对不上时不该让 App 起不来
         guard let list = try? decoder.decode([ParseResult].self, from: data) else { return }
         records = list
     }
 
+    /// 写盘放到后台。
+    /// 200 条记录、每条可能带 20 张图集，序列化加落盘能到几十毫秒 ——
+    /// 放在主线程会在「解析完成」那一下明显卡一下。
     private func persist() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(records) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        let snapshot = records
+        let url = fileURL
+        Self.persistQueue.async {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            guard let data = try? encoder.encode(snapshot) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
+
+    private static let persistQueue = DispatchQueue(label: "com.lcs.wtmate.history.persist",
+                                                    qos: .utility)
 }

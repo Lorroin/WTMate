@@ -80,7 +80,10 @@ enum ResponseClassifier {
         }
 
         // ── ④ 平台自己的信封优先于 HTTP 状态码
-        if isJSON, let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+        // 只解析 1 MB 以内的 body：抖音的分享页 HTML 动辄几 MB，
+        // 每判一次都整体 JSONSerialization 会把解析线程拖住。
+        if isJSON, body.count <= 1_048_576,
+           let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
             // 风控信封
             for key in ["status_code", "statusCode", "code"] {
                 if let code = obj[key] as? Int {

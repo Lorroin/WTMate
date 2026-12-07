@@ -9,7 +9,6 @@ struct AssetPreviewView: View {
 
     @State private var player: AVPlayer?
     @State private var failed = false
-    @State private var loading = true
 
     var body: some View {
         NavigationStack {
@@ -40,6 +39,15 @@ struct AssetPreviewView: View {
             player?.pause()
             player = nil
         }
+        // 用 SwiftUI 的 publisher 而不是 addObserver：
+        // addObserver 手动注册后必须 remove，否则每开一次预览就多一个监听器，
+        // 而且闭包捕获 View 会让它无法释放。
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { note in
+            guard let item = note.object as? AVPlayerItem,
+                  let current = player?.currentItem,
+                  item === current else { return }
+            failed = true
+        }
     }
 
     // MARK: 视频
@@ -67,10 +75,12 @@ struct AssetPreviewView: View {
             } else {
                 ProgressView()
                     .tint(.white)
-                    .onAppear {
-                        // 3 秒还没起来就当失败，避免一直转圈
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                            if player == nil { failed = true }
+                    // .task 在视图消失时会自动取消，不会像 asyncAfter 那样
+                    // 在页面已经关掉之后还去改状态
+                    .task {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if player == nil, !Task.isCancelled {
+                            failed = true
                         }
                     }
             }
@@ -132,10 +142,7 @@ struct AssetPreviewView: View {
     // MARK: 初始化播放器
 
     private func setup() {
-        guard asset.kind == .video, player == nil else {
-            loading = false
-            return
-        }
+        guard asset.kind == .video, player == nil else { return }
 
         // 关键：抖音/B 站的视频流要带 Referer，AVURLAsset 默认不带。
         // AVURLAssetHTTPHeaderFieldsKey 是私有 key，但公开可用且是唯一办法。
@@ -145,15 +152,5 @@ struct AssetPreviewView: View {
         let p = AVPlayer(playerItem: item)
         p.actionAtItemEnd = .pause
         player = p
-        loading = false
-
-        // 监听失败
-        NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemFailedToPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { _ in
-            failed = true
-        }
     }
 }
