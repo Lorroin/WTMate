@@ -253,7 +253,7 @@ enum RulePath {
             // 常见字段优先，避免把封面也当成正片
             let preferred = ["url_list", "urlList", "masterUrl", "baseUrl", "base_url",
                              "main_url", "srcNoMark", "stream_url", "stream_url_hd", "url", "playUrl"]
-            var before = out.count
+            let before = out.count
             for key in preferred {
                 if let v = dict[key] { collect(v, into: &out) }
             }

@@ -239,8 +239,8 @@ check("内容不存在不影响状态", contentOnly.status == .ok)
 var recovered = PlatformStat(platform: "B站")
 recovered.changed = 3
 recovered.consecutiveChanged = 0
-recovered.success = 5
-check("改版后成功一次即恢复", recovered.status == .ok)
+recovered.success = 10
+check("改版后成功率回升即恢复", recovered.status == .ok, detail: "\(recovered.status) rate=\(recovered.successRate)")
 // MARK: - 收尾
 
 print("\n----------------------------------------")

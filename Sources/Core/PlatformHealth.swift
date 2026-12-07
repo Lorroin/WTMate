@@ -44,9 +44,15 @@ struct PlatformStat: Codable, Identifiable {
         return Double(success) / Double(d)
     }
 
+    /// 判定顺序很重要：
+    ///   连续改版   → critical（结构对不上，只能去改规则）
+    ///   连续风控   → warning（等一会儿就好，不是坏了）
+    ///   成功率偏低 → warning（可能是规则粗糙，也可能是网络）
+    /// 之前把「成功率低」排在风控前面，结果连续被限流也会亮红灯，
+    /// 这是错的 —— 限流会自己好，改版不会。
     var status: HealthStatus {
         if consecutiveChanged >= 3 { return .critical }
-        if platformAttempts >= 5 && successRate < 0.4 { return .critical }
+        if changed >= 3 && successRate < 0.3 { return .critical }
         if consecutiveRisk >= 5 { return .warning }
         if platformAttempts >= 5 && successRate < 0.7 { return .warning }
         return .ok
@@ -57,13 +63,15 @@ struct PlatformStat: Codable, Identifiable {
         case .ok:
             return nil
         case .warning:
-            return consecutiveRisk >= 5
-                ? "最近连续被风控，先停一会儿再试"
-                : "成功率偏低，可以试试聚合接口兜底"
+            if consecutiveRisk >= 5 {
+                return "最近连续被风控，先停一会儿再试"
+            }
+            return "成功率偏低（\(Int(successRate * 100))%），可以试试聚合接口兜底"
         case .critical:
-            return consecutiveChanged >= 3
-                ? "连续 3 次返回结构对不上，接口多半改版了 —— 去「解析规则」更新路径"
-                : "成功率跌破 40%，建议检查规则或改用聚合接口"
+            if consecutiveChanged >= 3 {
+                return "连续 3 次返回结构对不上，接口多半改版了 —— 去「解析规则」更新路径"
+            }
+            return "改版次数偏多且成功率跌破 30%，建议检查规则或改用聚合接口"
         }
     }
 }
