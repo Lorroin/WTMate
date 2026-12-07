@@ -217,10 +217,18 @@ check("无链接返回空数组", LinkExtractor.extractAll(from: "今天天气�
 // MARK: - 收尾
 
 print("\n----------------------------------------")
-if failures == 0 {
-    print("全部通过：\(passed) 项")
+print("单元断言：\(passed) 通过 / \(failures) 失败")
+
+// 跑一遍使用场景模拟（输入形态 / 分类 / 缓存 / 规则 / 文件名 / 采集 / JSON / 留档）
+let scenario = runScenarios()
+
+let totalFailed = failures + scenario.failed
+print("\n========================================")
+print("合计：\(passed + scenario.passed) 通过 / \(totalFailed) 失败")
+print("========================================")
+
+if totalFailed == 0 {
     exit(0)
 } else {
-    print("失败 \(failures) 项 / 通过 \(passed) 项")
     exit(1)
 }

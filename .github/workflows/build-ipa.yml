@@ -45,7 +45,9 @@ jobs:
             Sources/Parsers/PipixParser.swift \
             Sources/Parsers/XiguaParser.swift \
             Sources/Parsers/GenericParser.swift \
+            SmokeTest/Scenarios.swift \
             SmokeTest/main.swift
+
           /tmp/smoke
 
   build:
