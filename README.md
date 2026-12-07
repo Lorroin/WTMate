@@ -40,21 +40,21 @@ simulator (UI smoke) success   4 用例 / 0 失败
 build                success   → WTMate-unsigned.ipa
 ```
 
-### v1.1 修掉的底层问题
+### 四条实现红线
 
-| 严重度 | 问题 | 修法 |
-|---|---|---|
-| 致命 | `HTTPClient` 手动设了 `Accept-Encoding`，URLSession 因此关闭自动解压 | 移除该头，交还系统协商。否则所有 JSON 接口会拿到 gzip 二进制，全平台解析全挂 |
-| 致命 | B 站合并用 `AVAssetExportPresetHighestQuality` | 换成 `AVAssetExportPresetPassthrough`，零重编码 |
-| 严重 | B 站先试 html5 720P，DASH 永远不触发 | 顺序倒过来：DASH 最高画质优先，html5 仅兜底 |
-| 严重 | 跨域 302 丢 `Referer`，B 站 CDN 403 | 每个下载任务挂 `RedirectHeaderDelegate`，重定向时补头 |
-| 严重 | 抖音 `bit_rate` 取第一个，可能拿到最低码率 | 按 `bit_rate` 降序取最高档 |
-| 严重 | 小红书取 `stream.h264[0]`，是最低清晰度 | 按 `height` → `bitrate` 降序 |
-| 中 | 图床 URL 无后缀，图片被存成 `.mp4` 导致相册拒收 | 下载后按 `Content-Type` 校正扩展名，并按 `kind` 兜底 |
-| 中 | 图片 fallback 走 `creationRequestForAsset(from:)`（JPEG 有损） | 改成 PNG 无损写入 |
-| 中 | `batchProgress` 是元组，`!= nil` 无法编译 | 加 `isBatchSaving` 包装 |
-| 中 | `entitlements` 写死 App Group，自签名必失败 | 清空 entitlements，分享扩展改剪贴板双通道 |
-| 轻 | 下载全串行、无分片、音视频串行 | 分片并发 + `async let` 并行 + `TaskGroup` 批量并发 |
+改代码时这几条不能破，破了画质或解析会直接挂。都是踩过的坑，不是理论。
+
+| 约束 | 为什么 |
+|---|---|
+| **不要手动设 `Accept-Encoding`** | 一旦手动设，URLSession 立刻关掉自动解压，所有 JSON 接口拿到的都是 gzip 二进制，全平台解析全挂 |
+| **合并只能用 `AVAssetExportPresetPassthrough`** | 换成 `HighestQuality` 会把整段视频重编码一次，画质实打实掉一档 |
+| **跨域 302 必须补回 `Referer` / `User-Agent`** | B 站 / 抖音 CDN 会校验，丢了就是 403。靠 `RedirectHeaderDelegate` 挂在每个下载任务上补，别手动丢掉它 |
+| **图片只走 PNG，绝不用 JPEG** | `creationRequestForAsset(from:)` 会二次压缩。优先原文件直写相册，系统拒收时才解码转 PNG |
+
+另外两条语言层面的坑，一并记着：
+
+- `batchProgress` 是元组，不能用 `!= nil` 判断，得用 `isBatchSaving` 包一层
+- `entitlements` 必须留空，写死 App Group 会让自签名直接失败
 
 ---
 
