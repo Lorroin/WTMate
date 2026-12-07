@@ -29,6 +29,16 @@ struct RootView: View {
         .fullScreenCover(item: $state.previewAsset) { asset in
             AssetPreviewView(asset: asset)
         }
+        .alert("这个作品已经保存过", isPresented: $state.showDuplicateAlert) {
+            Button("仍然保存") {
+                if let asset = state.duplicateAsset {
+                    Task { await state.save(asset, force: true) }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(state.duplicateInfo)
+        }
         .overlay(alignment: .top) {
             if let toast = state.toast {
                 ToastView(message: toast)

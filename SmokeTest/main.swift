@@ -193,6 +193,54 @@ check("命中标记 cached=true", ParseCache.shared.cached(for: "unit-test-key")
 check("未写入的 key 返回 nil", ParseCache.shared.cached(for: "nope") == nil)
 ParseCache.shared.clear()
 check("清空后不再命中", ParseCache.shared.cached(for: "unit-test-key") == nil)
+
+// MARK: - 下载索引
+
+section("DownloadIndex.key")
+
+let k1 = DownloadIndex.key(for: URL(string: "https://v3-web.douyinvod.com/abc/def.mp4?expire=123&sig=x")!)
+check("忽略 query 参数", k1 == "v3-web.douyinvod.com/abc/def.mp4", detail: k1)
+
+let k2 = DownloadIndex.key(for: URL(string: "https://v3-web.douyinvod.com/abc/def.mp4?expire=999")!)
+check("同一文件不同时效参数 → 同 key", k1 == k2)
+
+let k3 = DownloadIndex.key(for: URL(string: "https://v3-web.douyinvod.com/abc/ghi.mp4")!)
+check("不同文件不撞车", k1 != k3)
+
+// MARK: - 平台健康
+
+section("PlatformStat")
+
+var healthy = PlatformStat(platform: "抖音")
+healthy.success = 8
+check("全成功 → ok", healthy.status == .ok)
+check("ok 没有建议", healthy.advice == nil)
+
+var broken = PlatformStat(platform: "快手")
+broken.success = 2
+broken.changed = 3
+broken.consecutiveChanged = 3
+check("连续 3 次结构不符 → critical", broken.status == .critical)
+check("critical 指向改版", broken.advice?.contains("改版") == true, detail: broken.advice ?? "nil")
+
+var throttled = PlatformStat(platform: "小红书")
+throttled.success = 1
+throttled.risk = 5
+throttled.consecutiveRisk = 5
+check("连续 5 次风控 → warning", throttled.status == .warning)
+check("warning 建议等一会儿", throttled.advice?.contains("停") == true, detail: throttled.advice ?? "nil")
+
+var contentOnly = PlatformStat(platform: "微博")
+contentOnly.success = 3
+contentOnly.business = 7
+check("内容不存在不算失败", contentOnly.successRate == 1.0, detail: "\(contentOnly.successRate)")
+check("内容不存在不影响状态", contentOnly.status == .ok)
+
+var recovered = PlatformStat(platform: "B站")
+recovered.changed = 3
+recovered.consecutiveChanged = 0
+recovered.success = 5
+check("改版后成功一次即恢复", recovered.status == .ok)
 // MARK: - 收尾
 
 print("\n----------------------------------------")
