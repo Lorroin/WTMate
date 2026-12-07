@@ -8,15 +8,15 @@ import Foundation
 
 private var scenarioPassed = 0
 private var scenarioFailed = 0
-private var failures: [String] = []
+private var scenarioFailures: [String] = []
 
-private func expect(_ name: String, _ cond: Bool, _ detail: @autoclosure () -> String = "") {
+private func expect(_ name: String, _ cond: Bool, detail: @autoclosure () -> String = "") {
     if cond {
         scenarioPassed += 1
     } else {
         scenarioFailed += 1
         let d = detail()
-        failures.append("\(name)\(d.isEmpty ? "" : "  -> \(d)")")
+        scenarioFailures.append("\(name)\(d.isEmpty ? "" : "  -> \(d)")")
     }
 }
 
@@ -478,11 +478,11 @@ func runScenarios() -> (passed: Int, failed: Int, details: [String]) {
 
     print("\n----------------------------------------")
     print("场景结果：\(scenarioPassed) 通过 / \(scenarioFailed) 失败")
-    if !failures.isEmpty {
+    if !scenarioFailures.isEmpty {
         print("失败明细：")
-        for f in failures {
+        for f in scenarioFailures {
             print("  ✗ \(f)")
         }
     }
-    return (scenarioPassed, scenarioFailed, failures)
+    return (scenarioPassed, scenarioFailed, scenarioFailures)
 }
