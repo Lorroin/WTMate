@@ -253,6 +253,12 @@ struct HomeView: View {
                 }
             }
 
+            if !state.batchFailures.isEmpty {
+                BatchFailureList(failures: state.batchFailures) { url in
+                    Task { await state.retryBatchItem(url) }
+                }
+            }
+
             Button {
                 Task { await state.parse() }
             } label: {

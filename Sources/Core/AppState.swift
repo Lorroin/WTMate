@@ -19,6 +19,8 @@ final class AppState: ObservableObject {
     @Published var errorSuggestion: String?
     @Published var showPermissionAlert: Bool = false
     @Published var savedBanner: String?
+    /// 批量解析时逐条记下的失败明细，供 UI 展开
+    @Published var batchFailures: [BatchFailure] = []
     @Published var toast: ToastMessage?
     @Published var detectedPlatform: MediaPlatform = .unknown
 
@@ -84,6 +86,7 @@ final class AppState: ObservableObject {
         errorMessage = nil
         errorSuggestion = nil
         savedBanner = nil
+        batchFailures = []
         result = nil
         savedIDs.removeAll()
         selectedIDs.removeAll()
@@ -129,12 +132,14 @@ final class AppState: ObservableObject {
 
     // MARK: - 保存
 
-    /// 批量：一次贴了多条链接时逐条解析，把资源合并到一个结果里
+    /// 批量：一次贴了多条链接时逐条解析，把资源合并到一个结果里。
+    /// 失败的会单独记下 URL + 原因，结束后能一条条看是哪个出的问题。
     private func parseBatch(_ links: [URL]) async {
         isParsing = true
         errorMessage = nil
         errorSuggestion = nil
         savedBanner = nil
+        batchFailures = []
         result = nil
         savedIDs.removeAll()
         selectedIDs.removeAll()
@@ -142,8 +147,7 @@ final class AppState: ObservableObject {
 
         var merged: [MediaAsset] = []
         var firstTitle: String?
-        var failed = 0
-        var lastError: String?
+        var failures: [BatchFailure] = []
         var seen = Set<String>()
 
         defer {
@@ -164,20 +168,22 @@ final class AppState: ObservableObject {
                     }
                 }
             } catch {
-                failed += 1
-                if lastError == nil {
-                    lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                }
+                let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                let kind = (error as? ParseError)?.kind ?? "error"
+                failures.append(BatchFailure(url: url.absoluteString, reason: reason, kind: kind))
             }
         }
 
+        batchFailures = failures
+
         guard !merged.isEmpty else {
-            errorMessage = "\(links.count) 条链接全部失败" + (lastError.map { "：\($0)" } ?? "")
-            errorSuggestion = "检查链接是否有效，或者一条一条试，看看是哪条出的问题"
+            errorMessage = "\(links.count) 条链接全部失败"
+            errorSuggestion = "下面列出了每一条的原因，可以单独重试"
             return
         }
 
-        let combined = ParseResult(platform: failed > 0 ? "批量（\(links.count - failed)/\(links.count)）" : "批量",
+        let okCount = links.count - failures.count
+        let combined = ParseResult(platform: okCount < links.count ? "批量（\(okCount)/\(links.count)）" : "批量",
                                    title: firstTitle ?? "\(merged.count) 项资源",
                                    sourceURL: links[0],
                                    assets: merged)
@@ -186,11 +192,52 @@ final class AppState: ObservableObject {
         history.add(combined)
 
         var msg = "\(links.count) 条链接，解析到 \(merged.count) 项"
-        if failed > 0 { msg += "，\(failed) 条失败" }
-        showToast(msg, error: failed > 0)
+        if !failures.isEmpty { msg += "，\(failures.count) 条失败" }
+        showToast(msg, error: !failures.isEmpty)
 
         if settings.autoSave {
             await saveSelected()
+        }
+    }
+
+    /// 批量里补一条：只重试失败的那一条，成功后并回现有结果
+    func retryBatchItem(_ urlString: String) async {
+        guard let url = URL(string: urlString), !isParsing else { return }
+        guard batchFailures.contains(where: { $0.url == urlString }) else { return }
+
+        isParsing = true
+        stage = "重试中…"
+        defer {
+            isParsing = false
+            stage = ""
+        }
+
+        do {
+            let r = try await ParserRegistry.shared.parse(text: urlString)
+
+            if var current = result {
+                // 去重后并回去
+                var seen = Set(current.assets.map { $0.remoteURL.absoluteString })
+                for a in r.assets where seen.insert(a.remoteURL.absoluteString).inserted {
+                    current.assets.append(a)
+                }
+                result = current
+            } else {
+                result = r
+            }
+
+            selectedIDs = Set((result?.assets ?? []).map(\.id))
+            batchFailures.removeAll { $0.url == urlString }
+
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            showToast("补上了 \(r.assets.count) 项")
+
+            if settings.autoSave {
+                await saveSelected()
+            }
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            showToast(reason, error: true)
         }
     }
 
@@ -343,6 +390,7 @@ final class AppState: ObservableObject {
         errorMessage = nil
         errorSuggestion = nil
         savedBanner = nil
+        batchFailures = []
         savedIDs.removeAll()
         selectedIDs.removeAll()
         downloadProgress.removeAll()

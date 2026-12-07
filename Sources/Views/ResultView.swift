@@ -19,6 +19,13 @@ struct ResultSection: View {
                 }
             }
 
+            if !state.batchFailures.isEmpty {
+                BatchFailureList(failures: state.batchFailures) { url in
+                    Task { await state.retryBatchItem(url) }
+                }
+                .padding(.top, 4)
+            }
+
             saveButton
 
             if let banner = state.savedBanner {
