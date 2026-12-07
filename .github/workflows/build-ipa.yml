@@ -50,6 +50,74 @@ jobs:
 
           /tmp/smoke
 
+  # 在真实的 iOS Simulator 上启动 App，跑 UI 冒烟测试并出截图。
+  # 这一步能抓到「编译通过但一启动就崩」这类问题 —— 纯编译验证发现不了。
+  simulator:
+    name: simulator (UI smoke)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Pick an available iPhone simulator
+        id: pick
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+data = json.load(sys.stdin)["devices"]
+candidates = []
+for runtime, devices in data.items():
+    if "iOS" not in runtime:
+        continue
+    for d in devices:
+        if d.get("isAvailable") and "iPhone" in d["name"]:
+            candidates.append((runtime, d["name"], d["udid"]))
+candidates.sort(reverse=True)
+if not candidates:
+    sys.exit(1)
+print(candidates[0][2])
+')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep -i iphone | head -5
+
+      - name: Run UI smoke tests
+        continue-on-error: false
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project WTMate.xcodeproj \
+            -scheme WTMate \
+            -destination "platform=iOS Simulator,id=${{ steps.pick.outputs.udid }}" \
+            -resultBundlePath build/UITests.xcresult \
+            -derivedDataPath build/DerivedDataUITest \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            -quiet
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uitest-results
+          path: |
+            build/UITests.xcresult
+            build/screenshots
+          if-no-files-found: warn
+          retention-days: 14
+
   build:
     # macos-14 在部分账号上会报 "configuration not supported"，macos-13 排不到，macos-15 可用
     runs-on: macos-15

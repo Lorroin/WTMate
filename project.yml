@@ -9,8 +9,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.6.3"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "1.6.4"
+    CURRENT_PROJECT_VERSION: "14"
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     SWIFT_STRICT_CONCURRENCY: minimal
@@ -70,12 +70,35 @@ targets:
         SUPPORTS_MACCATALYST: "NO"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
 
+  # 只在模拟器上跑，不进 IPA
+  WTMateUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    settings:
+      base:
+        PRODUCT_NAME: WTMateUITests
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: WTMate
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.9"
+    dependencies:
+      - target: WTMate
+
 schemes:
   WTMate:
     build:
       targets:
         WTMate: all
+        WTMateUITests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - WTMateUITests
     archive:
       config: Release
