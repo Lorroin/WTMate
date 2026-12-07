@@ -10,7 +10,7 @@ private var scenarioPassed = 0
 private var scenarioFailed = 0
 private var scenarioFailures: [String] = []
 
-private func expect(_ name: String, _ cond: Bool, detail: @autoclosure () -> String = "") {
+private func expect(_ name: String, _ cond: Bool, _ detail: @autoclosure () -> String = "") {
     if cond {
         scenarioPassed += 1
     } else {
@@ -51,12 +51,12 @@ private func scenariosInput() {
     // 6 中文全角括号包裹
     let paren = "看看这个（https://v.douyin.com/abc/）真的很不错"
     let p = LinkExtractor.looseExtract(from: paren)
-    expect("中文括号包裹", p?.absoluteString.hasSuffix("）") == false, detail: p?.absoluteString ?? "nil")
+    expect("中文括号包裹", p?.absoluteString.hasSuffix("）") == false, p?.absoluteString ?? "nil")
 
     // 7 英文括号
     let paren2 = "see (https://b23.tv/xyz789) here"
     let p2 = LinkExtractor.looseExtract(from: paren2)
-    expect("英文括号包裹", p2?.absoluteString.hasSuffix(")") == false, detail: p2?.absoluteString ?? "nil")
+    expect("英文括号包裹", p2?.absoluteString.hasSuffix(")") == false, p2?.absoluteString ?? "nil")
 
     // 8 无 scheme
     expect("裸域名", LinkExtractor.looseExtract(from: "看看 v.douyin.com/abc") != nil)
@@ -81,7 +81,7 @@ private func scenariosInput() {
     小红书 http://xhslink.com/a/d4
     """
     let links = LinkExtractor.extractAll(from: multi)
-    expect("抽出 4 条", links.count == 4, detail: "\(links.count)")
+    expect("抽出 4 条", links.count == 4, "\(links.count)")
     expect("4 条平台全识别", links.allSatisfy { MediaPlatform.detect(from: $0) != .unknown })
 
     // 13 重复链接
