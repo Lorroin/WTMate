@@ -1,5 +1,7 @@
 # WTMate · 无痕下载
 
+> 当前版本 **1.6.5** · iOS 16.0+ · iPhone / iPad
+
 一个纯原生 SwiftUI 写的 iOS 无水印下载器。粘贴抖音 / 快手 / 小红书 / 哔哩哔哩 / 微博 / 皮皮虾 / 西瓜视频的分享链接，解析出**原始无水印资源**，一键存进相册。
 
 - 下载的视频 / 图片直接写入系统相册（`PHPhotoLibrary`），不压缩、不转码、不打水印
@@ -7,6 +9,36 @@
 - B 站高清走 DASH 分离流，下载后在设备本地用 `AVMutableComposition` + **Passthrough 无损封装**合并音轨
 - 带分享扩展：在抖音里点「分享 → 无痕下载」，直接跳转解析
 - 无广告、无登录、无后端，所有解析在你的手机上完成
+
+### 功能一览
+
+| 能力 | 说明 |
+|---|---|
+| **多选批量保存** | 每行左侧勾选框，默认全选；「保存所选（N）」只存勾中的 |
+| **解析后直接预览** | 点缩略图全屏播放，视频带 `Referer` 播原始直链，不用先存再看 |
+| **一次贴多条链接** | 输入框贴多行，逐条解析、按资源地址去重、合并成一个结果 |
+| **失败明细到条** | 批量里哪条挂了、什么原因（内容/风控/改版/网络），分开列，可单条重试 |
+| **错误带下一步** | 不是干巴巴一句「失败」，而是「等 3–5 分钟再试」/「去改规则」/「换条链接」 |
+| **解析结果缓存** | 同一链接 30 分钟内不重复打上游，结果卡片标「缓存」 |
+| **规则可导入** | 设置里贴 JSON / 选文件 / 拉 URL，加新平台不用发版 |
+| **后台下载** | 切到后台继续下，回来文件已在 |
+| **原画质** | 取最高码率档 + Passthrough 合并 + 原文件直写相册，全程零重编码 |
+
+### 质量保障
+
+三层，全部跑在 CI 上（GitHub Actions，macos-15）：
+
+| 层 | 内容 | 数量 |
+|---|---|---|
+| **单元断言** | 链接抽取、平台识别、JSON 剥离、去水印、正则缓存 | 52 项 |
+| **场景模拟** | 输入形态、响应分类、缓存、规则、文件名、URL 采集、失败留档 | 106 项 |
+| **模拟器 UI** | 真实 iOS 运行时启动、输入、切 Tab、开设置页，每步截图 | 4 用例 |
+
+```
+smoke (logic only)   success   158 项断言
+simulator (UI smoke) success   4 用例 / 0 失败
+build                success   → WTMate-unsigned.ipa
+```
 
 ### v1.1 修掉的底层问题
 
@@ -188,13 +220,44 @@ chmod +x sign.sh              # zip 解压后没有执行位，先给一下
 
 ## 三、怎么用
 
+### 单条
+
 1. 在抖音点「分享 → 复制链接」
 2. 打开 WTMate，点输入框里的 **粘贴**（或直接切回 App，会自动读剪贴板）
 3. 点 **开始解析**
-4. 结果页逐条点右侧下载按钮，或点 **全部保存**
+4. 点缩略图可以**先预览**；结果页逐条点右侧下载按钮，或点 **保存所选**
 5. 视频 / 图片进相册；音频和原始文件另存在「文件 → 我的 iPhone → WTMate → Downloads」
 
 **从分享面板直接进来**：在任意 App 的分享菜单里找到「无痕下载」（没有就滑到底点「更多」打开），选中后 App 会自动解析。
+
+### 一次贴多条
+
+输入框支持多行，一次贴几条链接：
+
+```
+7.43 复制打开抖音 https://v.douyin.com/abc123/
+【视频】https://b23.tv/xyz789
+68 小红书 http://xhslink.com/a/QwErTy
+```
+
+点解析后逐条跑，进度显示「解析 2/3…」，最后合并成一个结果。某条失败不影响其他条，失败的会单独列出来。
+
+### 失败了怎么办
+
+错误卡片分两段：**问题** + **下一步**。
+
+| 提示 | 含义 | 该做什么 |
+|---|---|---|
+| 内容不存在或已删除 | 作品没了 / 私密 | 换一条链接 |
+| 被平台风控拦截 | 请求太频繁 | 等 3–5 分钟，别连续点 |
+| 页面结构已变更 | 平台改版 | 去「设置 → 解析规则」更新，或配聚合接口 |
+| 网络请求失败 | 没连上 | 检查网络，或切 Wi-Fi |
+
+批量时失败的链接会带分类徽章（内容 / 风控 / 改版 / 网络）和完整 URL，能单条「重试这条」并回现有结果。
+
+### 多选
+
+每行左侧有个勾选圈，解析完默认全选。取消不想要的，点底部「保存所选（N）」。
 
 ---
 
@@ -412,35 +475,50 @@ https://api.example.com/parse                # 自动追加 ?url=
 
 ```
 WTMate/
-├── project.yml                      # 完整工程（主 App + 分享扩展）
+├── project.yml                      # 完整工程（主 App + 分享扩展 + UI 测试）
 ├── project-minimal.yml              # 精简工程（只有主 App，自签零风险）
 ├── build.sh                         # 出无签名 ipa（./build.sh [minimal]）
 ├── sign.sh                          # 手动签名（你自己签）
-├── ExportOptions.plist               # 仅当改用 Xcode 的 Distribute App 时才需要
-├── .github/workflows/build-ipa.yml  # 云端编译出 ipa
+├── .github/workflows/build-ipa.yml  # 云端：逻辑测试 + 模拟器 UI 测试 + 打包
 ├── Shared/                          # 主 App 与分享扩展共用的纯 Foundation 代码
-│   ├── MediaAsset.swift             # 资源模型 / 解析结果 / 错误类型
-│   ├── ParserUtils.swift            # 正则、JSON 抽取、URL 猎取、base64 解码
+│   ├── MediaAsset.swift             # 资源模型 / 解析结果 / 错误四分法
+│   ├── ParserUtils.swift            # 正则（带缓存）、JSON 抽取、URL 猎取
 │   └── Platform.swift               # 平台枚举、域名识别、App Group 通道
 ├── Sources/
 │   ├── Info.plist                   # 权限、URL Scheme、ATS、文件共享
 │   ├── WTMate.entitlements          # 刻意留空（签名零依赖）
-│   ├── WTMateApp.swift              # 入口 + 主题色
+│   ├── WTMateApp.swift              # 入口 + AppDelegate（后台下载事件）+ 主题
 │   ├── Core/
 │   │   ├── HTTPClient.swift         # URLSession 封装、UA、短链展开
-│   │   ├── MediaParser.swift        # 解析器协议 + 调度
-│   │   ├── RuleEngine.swift         # 规则引擎（JSON 驱动，可热更新）
-│   │   ├── FailureRecorder.swift    # 失败现场留档
-│   │   ├── MediaDownloader.swift    # 分片并发下载 + 重定向保头 + 无损合并
+│   │   ├── MediaParser.swift        # 解析器协议 + 调度（内置 → 规则 → 聚合）
+│   │   ├── RuleEngine.swift         # 规则引擎（JSON 驱动，可导入/热更新）
+│   │   ├── ResponseClassifier.swift # 14 条规则链，四分类判定
+│   │   ├── ParseCache.swift         # 解析结果缓存（30 分钟 TTL）
+│   │   ├── RateLimiter.swift        # 按域名令牌桶（只限解析，不碰下载）
+│   │   ├── FailureRecorder.swift    # 失败现场留档（页面片段前 16KB）
+│   │   ├── MediaDownloader.swift    # 分片并发 + 重定向保头 + 无损合并
+│   │   ├── ProgressDownloader.swift # 后台 URLSession + 真实进度回调
 │   │   ├── SaveService.swift        # 写相册（原文件直写，零重编码）
-│   │   ├── HistoryStore.swift       # 历史记录（JSON 落盘）
+│   │   ├── HistoryStore.swift       # 历史记录（后台队列落盘）
 │   │   ├── AppSettings.swift        # 设置项
 │   │   └── AppState.swift           # 全局 ViewModel
 │   ├── Parsers/                     # 7 个平台解析器
 │   ├── Views/                       # SwiftUI 界面
-│   └── Resources/Assets.xcassets    # AppIcon + AccentColor
+│   │   ├── HomeView.swift           # 输入 + 解析 + 错误卡片（带下一步）
+│   │   ├── ResultView.swift         # 结果列表 + 多选 + 进度环
+│   │   ├── AssetPreviewView.swift   # 全屏预览（视频带 Referer）
+│   │   ├── BatchFailureList.swift   # 批量失败明细 + 单条重试
+│   │   ├── HistoryView.swift        # 历史（点开重新解析，不复用过期直链）
+│   │   ├── SettingsView.swift       # 设置
+│   │   ├── RulesView.swift          # 规则查看 + 导入 + 删除 + 模板
+│   │   └── FailureSamplesView.swift # 失败样本浏览 + 导出
+│   └── Resources/                   # Assets.xcassets + parsers.json
 ├── ShareExtension/                  # 分享扩展
-└── tools/make_icon.py               # 图标生成脚本（Pillow）
+├── SmokeTest/                       # CI 用：命令行逻辑测试
+│   ├── main.swift                   # 52 项单元断言
+│   └── Scenarios.swift              # 106 项使用场景模拟
+└── UITests/                         # CI 用：模拟器 UI 冒烟测试
+    └── SmokeUITests.swift           # 启动 / 输入 / 切 Tab / 开设置
 ```
 
 ---
@@ -498,6 +576,27 @@ A：可以。删掉 `project.yml` 里 `WTMate` target 下的 `dependencies` 段�
 - 只读取**公开分享链接**里本来就存在的媒体地址，不碰登录态、付费内容、私密作品
 - 不内置任何第三方服务器，解析全部在本机完成，不收集任何数据
 - 下载内容的授权情况由使用者自行确认
+
+---
+
+## 十一、更新日志
+
+| 版本 | 主要变化 |
+|---|---|
+| **1.6.5** | 修 UI 测试定位（`TextField(axis:)` 在无障碍树里是 `textFields`），CI 加模拟器 UI 冒烟 |
+| 1.6.4 | CI 加 iOS Simulator 测试 job；修 YAML 被 Python 内联脚本截断 |
+| 1.6.3 | 使用场景模拟套件（106 项），覆盖输入形态 / 分类 / 缓存 / 规则 / 文件名 |
+| 1.6.2 | 审查修复：预览页监听器泄漏、历史记录主线程写盘、分类器大 body 性能、文件名边界 |
+| 1.6.1 | 批量失败明细到条（分类徽章 + 单条重试） |
+| 1.6.0 | 重试按钮、**历史记录重新解析**（修「点开必 403」）、批量链接、保存后清理开关、震动反馈、权限引导 |
+| 1.5.1 | 删掉已下载索引与平台健康看板（命中率低、非日常所需） |
+| 1.5.0 | 加过这两个功能 |
+| 1.4.0 | **错误四分法**（内容 / 风控 / 改版 / 网络）+ 14 条规则链分类器 + 解析缓存 + 域名令牌桶 |
+| 1.3.2 | App 内规则导入（粘贴 / 文件 / URL）、逐条删除、模板 |
+| 1.3.1 | 移除微信视频号（流加密，纯本地拿不到可用直链） |
+| 1.3.0 | 多选批量保存、解析后预览、后台下载、规则引擎、失败样本、CI 冒烟测试 |
+| 1.2.0 | 下载进度环、错误提示人话化、正则编译缓存 |
+| 1.1.0 | 第一批底层修复（见开头表格） |
 
 ---
 
