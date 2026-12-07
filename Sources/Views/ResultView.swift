@@ -32,6 +32,14 @@ struct ResultSection: View {
                 Text(result.summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if result.cached == true {
+                    Text("缓存")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                }
                 Spacer()
 
                 Button {

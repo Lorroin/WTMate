@@ -16,6 +16,7 @@ final class AppState: ObservableObject {
     @Published var stage: String = ""
     @Published var result: ParseResult?
     @Published var errorMessage: String?
+    @Published var errorSuggestion: String?
     @Published var toast: ToastMessage?
     @Published var detectedPlatform: MediaPlatform = .unknown
 
@@ -102,12 +103,13 @@ final class AppState: ObservableObject {
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             errorMessage = message
+            errorSuggestion = (error as? ParseError)?.suggestion
 
             // 失败现场留档，方便事后定位是哪个平台改了结构
             if let url = LinkExtractor.looseExtract(from: text) {
                 FailureRecorder.record(platform: MediaPlatform.detect(from: url).displayName,
                                        url: url,
-                                       stage: "registry",
+                                       stage: (error as? ParseError)?.kind ?? "registry",
                                        message: message,
                                        payload: nil)
             }
@@ -248,6 +250,7 @@ final class AppState: ObservableObject {
     func reset() {
         result = nil
         errorMessage = nil
+        errorSuggestion = nil
         savedIDs.removeAll()
         selectedIDs.removeAll()
         downloadProgress.removeAll()

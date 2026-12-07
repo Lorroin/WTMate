@@ -78,6 +78,12 @@ final class HTTPClient: @unchecked Sendable {
         req.httpMethod = method
         req.httpBody = body
 
+        // 页面/接口请求前先过令牌桶：同一域名突发 3 个，之后每 2 秒补 1 个。
+        // 只限这里的解析请求，媒体下载不走这条路径。
+        if let host = url.host {
+            await RateLimiter.shared.acquire(host: host)
+        }
+
         // 关键：绝对不要手动设置 Accept-Encoding。
         // 一旦手动设置，URLSession 会关闭自动解压，gzip/br 响应会原样返回二进制，
         // 导致所有 JSON 接口解析失败。交给系统自己协商与解压。

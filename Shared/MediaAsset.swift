@@ -74,6 +74,8 @@ struct ParseResult: Identifiable, Codable, Hashable {
     var sourceURL: URL
     var assets: [MediaAsset]
     var createdAt: Date = Date()
+    /// 是否来自本地缓存（30 分钟内解析过的同一链接）
+    var cached: Bool? = nil
 
     var videoCount: Int { assets.filter { $0.kind == .video }.count }
     var imageCount: Int { assets.filter { $0.kind == .image }.count }
@@ -87,12 +89,19 @@ struct ParseResult: Identifiable, Codable, Hashable {
 }
 
 /// 解析错误
+///
+/// 分成四类而不是一类，是因为对用户来说「该怎么办」完全不同：
+///   notFound        作品没了     → 换个链接
+///   blocked         被风控/签名失效 → 等一会儿
+///   upstreamChanged 页面结构变了  → 改规则或走聚合接口
+///   network         网络没通     → 查网络
 enum ParseError: LocalizedError {
     case invalidLink
     case unsupported(String)
     case notFound(String)
-    case network(String)
     case blocked(String)
+    case upstreamChanged(String)
+    case network(String)
 
     var errorDescription: String? {
         switch self {
@@ -102,10 +111,54 @@ enum ParseError: LocalizedError {
             return "暂不支持的平台：\(s)"
         case .notFound(let s):
             return s
-        case .network(let s):
-            return "网络请求失败：\(s)"
         case .blocked(let s):
             return "被平台风控拦截：\(s)"
+        case .upstreamChanged(let s):
+            return "平台页面结构已变更：\(s)"
+        case .network(let s):
+            return "网络请求失败：\(s)"
+        }
+    }
+
+    /// 给用户的下一步动作。UI 上直接显示这一句。
+    var suggestion: String? {
+        switch self {
+        case .invalidLink:
+            return "在对应 App 里点「分享 → 复制链接」，再整段粘回来"
+        case .unsupported:
+            return "可以在「设置 → 解析规则」里给这个站点加一条规则"
+        case .notFound:
+            return "换一条作品链接试试；如果是私密或已删除的作品，拿不到是正常的"
+        case .blocked:
+            return "等 3–5 分钟再试。频繁请求会触发风控，别连续点"
+        case .upstreamChanged:
+            return "在「设置 → 解析规则」里更新路径，或填一个聚合接口兜底"
+        case .network:
+            return "检查网络后重试；也可以先切到 Wi-Fi"
+        }
+    }
+
+    /// 同一个链接马上重试有没有意义
+    var isRetryable: Bool {
+        switch self {
+        case .network: return true
+        case .blocked: return false      // 需要等冷却
+        case .notFound: return false     // 内容问题，重试也一样
+        case .upstreamChanged: return false
+        case .invalidLink: return false
+        case .unsupported: return false
+        }
+    }
+
+    /// 归类名，写进失败样本和缓存日志
+    var kind: String {
+        switch self {
+        case .invalidLink: return "invalid_link"
+        case .unsupported: return "unsupported"
+        case .notFound: return "business_error"
+        case .blocked: return "risk_control"
+        case .upstreamChanged: return "upstream_changed"
+        case .network: return "network_error"
         }
     }
 }

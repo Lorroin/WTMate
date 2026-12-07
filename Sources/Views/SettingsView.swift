@@ -146,6 +146,13 @@ struct SettingsView: View {
             } label: {
                 Text("清空解析历史（\(state.history.records.count) 条）")
             }
+
+            Button {
+                ParseCache.shared.clear()
+                state.showToast("已清空解析缓存")
+            } label: {
+                Text("清空解析缓存（\(ParseCache.shared.count) 条）")
+            }
         } header: {
             Text("存储")
         } footer: {

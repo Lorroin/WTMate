@@ -309,6 +309,9 @@ final class RuleBasedParser: MediaParser {
         // 3) 逐个候选页尝试
         var lastPayload: String?
         var lastStatus: Int?
+        var lastOutcome: FetchOutcome?
+        let detected = MediaPlatform.detect(from: url)
+
         for template in rule.pages {
             let link = template.replacingOccurrences(of: "{id}", with: workID ?? "")
             guard let pageURL = URL(string: link) else { continue }
@@ -316,6 +319,18 @@ final class RuleBasedParser: MediaParser {
             guard let resp = try? await client.get(pageURL, headers: headers) else { continue }
             lastStatus = resp.statusCode
             lastPayload = resp.text
+
+            // 先判性质：内容没了 / 被风控 / 结构变了，三者的处理方式完全不同
+            let outcome = ResponseClassifier.classify(status: resp.statusCode,
+                                                      contentType: resp.contentType,
+                                                      body: resp.data,
+                                                      platform: detected)
+            if case .ok = outcome {
+                // 正常，继续解析
+            } else {
+                lastOutcome = outcome
+                continue
+            }
 
             var candidates: [(String, Any)] = []
             for marker in rule.markers {
@@ -387,10 +402,15 @@ final class RuleBasedParser: MediaParser {
                                url: url,
                                stage: "rule-engine",
                                status: lastStatus,
-                               message: "规则 \(rule.id) 未命中任何地址",
+                               message: "规则 \(rule.id) 未命中任何地址（\(lastOutcome?.rule ?? "no-match")）",
                                payload: lastPayload)
 
-        throw ParseError.notFound("\(rule.name)：规则未命中。可在「设置 → 解析规则」里调整 \(rule.id) 的路径")
+        // 有明确判定就按判定说，别一律报「未命中」
+        if let lastOutcome, let err = ResponseClassifier.toParseError(lastOutcome, platform: detected) {
+            throw err
+        }
+
+        throw ParseError.upstreamChanged("\(rule.name)：规则 \(rule.id) 未命中任何地址。可在「设置 → 解析规则」里调整路径")
     }
 
     // MARK: 工具

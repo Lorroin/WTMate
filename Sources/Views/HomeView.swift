@@ -240,6 +240,19 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if let suggestion = state.errorSuggestion {
+                Divider().opacity(0.5)
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.indigo)
+                    Text(suggestion)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             if GenericParser.endpoint == nil {
                 Divider().opacity(0.5)
                 HStack(spacing: 6) {

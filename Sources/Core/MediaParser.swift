@@ -59,42 +59,55 @@ final class ParserRegistry: @unchecked Sendable {
         let raw = text.trimmed
         guard !raw.isEmpty else { throw ParseError.invalidLink }
 
-        // 1) 抽链接
         guard let url = LinkExtractor.looseExtract(from: raw) else {
             throw ParseError.invalidLink
         }
 
-        var primaryError: Error?
+        // 0) 30 分钟内解析过同一链接就直接复用
+        let cacheKey = url.absoluteString
+        if let hit = ParseCache.shared.cached(for: cacheKey) {
+            return hit
+        }
 
-        // 2) 内置解析器
+        var primaryError: Error?
+        let platform = MediaPlatform.detect(from: url)
+
+        // 1) 内置解析器
         if let p = parser(for: url) {
             do {
                 let result = try await p.parse(url)
-                if !result.assets.isEmpty { return result }
+                if !result.assets.isEmpty {
+                    ParseCache.shared.store(result, for: cacheKey)
+                    return result
+                }
             } catch {
                 primaryError = error
             }
         }
 
-        // 3) 规则引擎：内置失败时换一条取数路径再试
+        // 2) 规则引擎：内置失败时换一条取数路径再试
         if let rule = RulesStore.shared.match(url) {
             do {
                 let result = try await RuleBasedParser(rule: rule).parse(url)
-                if !result.assets.isEmpty { return result }
+                if !result.assets.isEmpty {
+                    ParseCache.shared.store(result, for: cacheKey)
+                    return result
+                }
             } catch {
                 if primaryError == nil { primaryError = error }
             }
         }
 
-        // 4) 聚合接口
+        // 3) 聚合接口
         if let result = try? await GenericParser().parse(url), !result.assets.isEmpty {
+            ParseCache.shared.store(result, for: cacheKey)
             return result
         }
 
         if let primaryError { throw primaryError }
-        throw ParseError.unsupported(MediaPlatform.detect(from: url).displayName)
+        throw ParseError.unsupported(platform.displayName)
     }
 
-    /// 给冒烟测试用：直接跑某个内置解析器
+    /// 给冒烟测试用
     func allParsers() -> [MediaParser] { parsers }
 }

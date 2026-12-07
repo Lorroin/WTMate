@@ -138,6 +138,61 @@ for _ in 0..<5 {
 }
 check("多次调用结果一致（缓存命中）", consistent)
 
+
+// MARK: - 响应分类
+
+section("ResponseClassifier")
+
+func classify(_ status: Int, _ ct: String, _ body: String) -> FetchOutcome {
+    ResponseClassifier.classify(status: status,
+                                contentType: ct,
+                                body: Data(body.utf8),
+                                platform: .douyin)
+}
+
+check("404 → 业务错误", classify(404, "text/html", "not found") == .business("http.business_status"),
+      detail: "\(classify(404, "text/html", "not found"))")
+
+check("403 → 风控", classify(403, "text/html", "") == .risk("http.risk_status"),
+      detail: "\(classify(403, "text/html", ""))")
+
+check("429 → 风控", classify(429, "text/html", "") == .risk("http.risk_status"))
+
+check("502 → 网络", classify(502, "text/html", "") == .network("http.network_status"))
+
+check("验证码页 → 风控", classify(200, "text/html", "<script>window.captcha=1</script>") == .risk("body.challenge_marker"))
+
+check("签名失效 → 风控", classify(403, "application/json", #"{"msg":"sign invalid"}"#) == .risk("signature.refused"))
+
+check("正常 JSON → ok", classify(200, "application/json", #"{"item_list":[{"desc":"x"}]}"#) == .ok,
+      detail: "\(classify(200, "application/json", #"{"item_list":[{"desc":"x"}]}"#))")
+
+check("HTTP200 但空 body → 风控",
+      { if case .risk = classify(200, "application/json", "") { return true }; return false }())
+
+check("HTML 冒充 JSON → 结构变更",
+      { if case .changed = classify(200, "text/html", String(repeating: "<div>x</div>", count: 300)) { return true }; return false }())
+
+section("ParseError 建议")
+
+check("风控给出等待建议", ParseError.blocked("x").suggestion?.contains("等") == true)
+check("业务错误不可重试", ParseError.notFound("x").isRetryable == false)
+check("结构变更不可重试", ParseError.upstreamChanged("x").isRetryable == false)
+check("网络错误可重试", ParseError.network("x").isRetryable == true)
+check("分类名稳定", ParseError.blocked("x").kind == "risk_control")
+
+section("ParseCache")
+
+let cacheSample = ParseResult(platform: "抖音",
+                              title: "t",
+                              sourceURL: URL(string: "https://example.com/a")!,
+                              assets: [])
+ParseCache.shared.store(cacheSample, for: "unit-test-key")
+check("写入后可命中", ParseCache.shared.cached(for: "unit-test-key") != nil)
+check("命中标记 cached=true", ParseCache.shared.cached(for: "unit-test-key")?.cached == true)
+check("未写入的 key 返回 nil", ParseCache.shared.cached(for: "nope") == nil)
+ParseCache.shared.clear()
+check("清空后不再命中", ParseCache.shared.cached(for: "unit-test-key") == nil)
 // MARK: - 收尾
 
 print("\n----------------------------------------")
