@@ -119,6 +119,9 @@ struct HomeView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    // 给 UI 测试一个稳定锚点：SwiftUI 的 TextField(axis:) 在
+                    // 无障碍树里是 textFields，靠 index 定位很容易错
+                    .accessibilityIdentifier("home-input")
             }
             .frame(minHeight: 68, alignment: .topLeading)
 
