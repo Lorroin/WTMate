@@ -2,6 +2,16 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// 批量解析里单条链接的失败明细。
+/// 只说「1 条失败」没用 —— 用户要知道是哪一条、为什么，才能决定重试还是放弃。
+struct BatchFailure: Identifiable, Hashable {
+    let id = UUID()
+    let url: String
+    let reason: String
+    /// 取自 ParseError.kind：business_error / risk_control / upstream_changed / network_error …
+    let kind: String
+}
+
 struct ToastMessage: Identifiable, Equatable {
     let id = UUID()
     var text: String
