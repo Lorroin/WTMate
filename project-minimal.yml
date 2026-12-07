@@ -1,0 +1,61 @@
+name: WTMate
+# 精简版：只编译主 App，不包含分享扩展。
+#
+#   xcodegen generate --spec project-minimal.yml
+#
+# 用途：用爱思助手 / Sideloadly / 自签工具时，只有一个 bundle，
+# 不存在「主 App 的 Bundle ID 被改、appex 的没跟着改」导致安装失败的问题。
+#
+# 代价：分享面板里点不到「无痕下载」，但 App 内的粘贴解析、全部下载/保存功能完全一样。
+#
+options:
+  bundleIdPrefix: com.lcs
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    CLANG_ENABLE_MODULES: "YES"
+
+    APP_BUNDLE_ID: com.lcs.wtmate
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  WTMate:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: WTMate
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        INFOPLIST_FILE: Sources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/WTMate.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_MACCATALYST: "NO"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
+
+schemes:
+  WTMate:
+    build:
+      targets:
+        WTMate: all
+    run:
+      config: Debug
+    archive:
+      config: Release

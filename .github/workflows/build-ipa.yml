@@ -1,0 +1,157 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "full = 含分享扩展 / minimal = 只有主 App（自签最稳）"
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - minimal
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Select spec
+        run: |
+          VARIANT="${{ github.event.inputs.variant || 'full' }}"
+          if [ "$VARIANT" = "minimal" ]; then
+            echo "SPEC=project-minimal.yml" >> "$GITHUB_ENV"
+            echo "IPA_NAME=WTMate-minimal-unsigned.ipa" >> "$GITHUB_ENV"
+          else
+            echo "SPEC=project.yml" >> "$GITHUB_ENV"
+            echo "IPA_NAME=WTMate-unsigned.ipa" >> "$GITHUB_ENV"
+          fi
+          echo "variant=$VARIANT"
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec "$SPEC"
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project WTMate.xcodeproj \
+            -scheme WTMate \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/WTMate.xcarchive \
+            -derivedDataPath build/DerivedData \
+            archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: Verify bundle structure
+        run: |
+          set -e
+          APP="build/WTMate.xcarchive/Products/Applications/WTMate.app"
+          PLISTBUDDY=/usr/libexec/PlistBuddy
+
+          MAIN_ID=$($PLISTBUDDY -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          MAIN_VER=$($PLISTBUDDY -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          MAIN_BUILD=$($PLISTBUDDY -c 'Print :CFBundleVersion' "$APP/Info.plist")
+          echo "main: $MAIN_ID  $MAIN_VER ($MAIN_BUILD)"
+
+          if [ "$SPEC" = "project-minimal.yml" ]; then
+            echo "minimal 变体，不要求 appex"
+            exit 0
+          fi
+
+          APPEX="$APP/PlugIns/ShareExtension.appex"
+          if [ ! -d "$APPEX" ]; then
+            echo "::error::缺少 PlugIns/ShareExtension.appex —— 检查 project.yml 里 WTMate 的 dependencies"
+            exit 1
+          fi
+
+          APPEX_ID=$($PLISTBUDDY -c 'Print :CFBundleIdentifier' "$APPEX/Info.plist")
+          APPEX_VER=$($PLISTBUDDY -c 'Print :CFBundleShortVersionString' "$APPEX/Info.plist")
+          APPEX_BUILD=$($PLISTBUDDY -c 'Print :CFBundleVersion' "$APPEX/Info.plist")
+          PRINCIPAL=$($PLISTBUDDY -c 'Print :NSExtension:NSExtensionPrincipalClass' "$APPEX/Info.plist")
+          echo "appex: $APPEX_ID  $APPEX_VER ($APPEX_BUILD)"
+          echo "principal: $PRINCIPAL"
+
+          fail=0
+
+          # ① Bundle ID 必须是主 App + .share，否则装不上
+          if [ "$APPEX_ID" != "$MAIN_ID.share" ]; then
+            echo "::error::appex 的 Bundle ID 是 $APPEX_ID，应为 $MAIN_ID.share"
+            fail=1
+          fi
+
+          # ② 版本号必须与主 App 一致，否则 App Store / 安装会拒
+          if [ "$APPEX_VER" != "$MAIN_VER" ] || [ "$APPEX_BUILD" != "$MAIN_BUILD" ]; then
+            echo "::error::appex 版本($APPEX_VER/$APPEX_BUILD) 与主 App($MAIN_VER/$MAIN_BUILD) 不一致"
+            fail=1
+          fi
+
+          # ③ Principal class 必须指向我们的类（模块名由 PRODUCT_MODULE_NAME 展开）
+          case "$PRINCIPAL" in
+            *ShareViewController) echo "principal class OK" ;;
+            *) echo "::error::NSExtensionPrincipalClass 异常: $PRINCIPAL"; fail=1 ;;
+          esac
+
+          # ④ Activation rule 必须存在，否则分享面板里根本不会出现
+          if ! $PLISTBUDDY -c 'Print :NSExtension:NSExtensionAttributes:NSExtensionActivationRule' "$APPEX/Info.plist" >/dev/null 2>&1; then
+            echo "::error::缺少 NSExtensionActivationRule，扩展不会出现在分享面板"
+            fail=1
+          fi
+
+          if [ "$fail" != "0" ]; then
+            exit 1
+          fi
+          echo "structure OK"
+
+      - name: Package Payload -> ipa
+        run: |
+          set -e
+          APP_PATH="build/WTMate.xcarchive/Products/Applications/WTMate.app"
+          ls -la "$APP_PATH"
+          if [ -d "$APP_PATH/PlugIns" ]; then
+            echo "--- PlugIns ---"
+            ls -la "$APP_PATH/PlugIns"
+          fi
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
+          shasum -a 256 "$IPA_NAME" | tee "$IPA_NAME.sha256"
+
+      - name: Upload ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa-${{ github.event.inputs.variant || 'full' }}
+          path: |
+            build/*.ipa
+            build/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload dSYM (optional debugging)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dSYM
+          path: build/WTMate.xcarchive/dSYMs
+          if-no-files-found: ignore
+          retention-days: 7

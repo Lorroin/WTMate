@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  刻意保持为空。
+
+	  这里原本声明了 com.apple.security.application-groups，但：
+	  1) 自签名 / Sideloadly / AltStore 时，开发者账号里必须先存在同名 App Group，
+	     否则签名会失败；
+	  2) TrollStore 安装（无签名）时 App Group 本身就不生效。
+
+	  所以分享扩展改成「剪贴板 + App Group 双通道」，App Group 有就用、没有就退回剪贴板，
+	  签名零依赖。如果你确实想要 App Group，请在开发者后台创建一个 group，
+	  把下面两行取消注释，并同步修改 Shared/Platform.swift 里的 AppGroup.identifier。
+
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.lcs.wtmate</string>
+	</array>
+	-->
+</dict>
+</plist>

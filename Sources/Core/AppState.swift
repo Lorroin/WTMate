@@ -1,0 +1,212 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+struct ToastMessage: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    var isError: Bool = false
+}
+
+@MainActor
+final class AppState: ObservableObject {
+
+    @Published var input: String = ""
+    @Published var isParsing = false
+    @Published var stage: String = ""
+    @Published var result: ParseResult?
+    @Published var errorMessage: String?
+    @Published var toast: ToastMessage?
+    @Published var detectedPlatform: MediaPlatform = .unknown
+
+    @Published var savingIDs: Set<UUID> = []
+    @Published var savedIDs: Set<UUID> = []
+    @Published var batchProgress: (done: Int, total: Int)? = nil
+    @Published var selectedTab: Int = 0
+
+    /// 元组不满足 Equatable，不能直接 `!= nil` 判断，这里包一层
+    var isBatchSaving: Bool {
+        batchProgress.map { _ in true } ?? false
+    }
+
+    let history = HistoryStore()
+    let settings = AppSettings.shared
+
+    // MARK: - 解析
+
+    func parse() async {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            showToast("先粘贴一条分享链接", error: true)
+            return
+        }
+        guard !isParsing else { return }
+
+        isParsing = true
+        errorMessage = nil
+        result = nil
+        savedIDs.removeAll()
+        stage = "识别平台…"
+
+        defer {
+            isParsing = false
+            stage = ""
+        }
+
+        if let url = LinkExtractor.looseExtract(from: text) {
+            detectedPlatform = MediaPlatform.detect(from: url)
+        }
+
+        stage = "请求原站接口…"
+        do {
+            let parsed = try await ParserRegistry.shared.parse(text: text)
+            stage = "整理资源…"
+            result = parsed
+            history.add(parsed)
+
+            if settings.autoSave {
+                await saveAll()
+            }
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            errorMessage = message
+        }
+    }
+
+    // MARK: - 保存
+
+    func save(_ asset: MediaAsset) async {
+        guard !savingIDs.contains(asset.id) else { return }
+        savingIDs.insert(asset.id)
+        defer { savingIDs.remove(asset.id) }
+
+        do {
+            try await SaveService.save(asset: asset)
+            savedIDs.insert(asset.id)
+            showToast(asset.kind == .audio ? "已导出到「文件 → WTMate → Downloads」" : "已保存到相册（原画质）")
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            showToast(message, error: true)
+        }
+    }
+
+    func saveAll() async {
+        guard let result else { return }
+        let list = result.assets
+        guard !list.isEmpty else { return }
+        guard !isBatchSaving else { return }
+
+        batchProgress = (0, list.count)
+
+        var failed = 0
+        var done = 0
+        var firstError: String?
+        let maxConcurrent = 3       // 并发保存：既快又不至于把 CDN 打出限流
+
+        await withTaskGroup(of: (UUID, String?).self) { group in
+            var iterator = list.makeIterator()
+
+            for _ in 0..<maxConcurrent {
+                guard let asset = iterator.next() else { break }
+                group.addTask { (asset.id, await Self.saveOne(asset)) }
+            }
+
+            while let (id, error) = await group.next() {
+                done += 1
+                batchProgress = (done, list.count)
+
+                if let error {
+                    failed += 1
+                    if firstError == nil { firstError = error }
+                } else {
+                    savedIDs.insert(id)
+                }
+
+                if let asset = iterator.next() {
+                    group.addTask { (asset.id, await Self.saveOne(asset)) }
+                }
+            }
+        }
+
+        batchProgress = nil
+
+        if failed == 0 {
+            showToast("全部 \(list.count) 项已保存（原画质）")
+        } else if failed == list.count {
+            showToast(firstError ?? "全部保存失败", error: true)
+        } else {
+            showToast("完成 \(list.count - failed)/\(list.count) 项，\(failed) 项失败", error: true)
+        }
+    }
+
+    /// 单个保存，返回 nil 表示成功
+    private static func saveOne(_ asset: MediaAsset) async -> String? {
+        do {
+            try await SaveService.save(asset: asset)
+            return nil
+        } catch {
+            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    // MARK: - 分享扩展
+
+    /// 先读 App Group；无签名安装时 App Group 可能不生效，退回剪贴板通道
+    func consumeSharedLinks() async {
+        if isParsing { return }
+
+        let links = AppGroup.drainShareLinks()
+        if let first = links.first, !first.isEmpty {
+            input = first
+            await parse()
+            return
+        }
+
+        // 剪贴板兜底：只在内容变化且是受支持平台的链接时自动接管
+        let pb = UIPasteboard.general
+        let lastChange = UserDefaults.standard.integer(forKey: "last_pasteboard_change")
+        guard pb.changeCount != lastChange else { return }
+        UserDefaults.standard.set(pb.changeCount, forKey: "last_pasteboard_change")
+
+        guard let text = pb.string, text.contains("http"),
+              let url = LinkExtractor.looseExtract(from: text),
+              MediaPlatform.detect(from: url) != .unknown else { return }
+
+        // 同一条链接已经有结果了就不要重跑一遍
+        if let existing = result, existing.sourceURL == url { return }
+
+        input = text
+        await parse()
+    }
+
+    // MARK: - 剪贴板
+
+    func readClipboard() {
+        guard let text = UIPasteboard.general.string, !text.isEmpty else {
+            showToast("剪贴板里没有内容", error: true)
+            return
+        }
+        input = text
+    }
+
+    // MARK: - Toast
+
+    func showToast(_ text: String, error: Bool = false) {
+        let t = ToastMessage(text: text, isError: error)
+        toast = t
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
+    }
+
+    // MARK: - 清空
+
+    func reset() {
+        result = nil
+        errorMessage = nil
+        savedIDs.removeAll()
+        input = ""
+        detectedPlatform = .unknown
+    }
+}

@@ -1,0 +1,193 @@
+import SwiftUI
+import UIKit
+
+struct ResultSection: View {
+
+    let result: ParseResult
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        SectionCard(title: "解析结果", systemImage: "sparkles") {
+            header
+
+            VStack(spacing: 0) {
+                ForEach(Array(result.assets.enumerated()), id: \.element.id) { index, asset in
+                    AssetRow(asset: asset)
+                    if index < result.assets.count - 1 {
+                        Divider().opacity(0.4).padding(.leading, 66)
+                    }
+                }
+            }
+
+            saveAllButton
+        }
+    }
+
+    // MARK: 头部
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                PlatformBadge(platform: MediaPlatform.allCases.first { $0.displayName == result.platform } ?? .unknown)
+                Text(result.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            Text(result.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(.bottom, 4)
+    }
+
+    // MARK: 全存
+
+    private var saveAllButton: some View {
+        Button {
+            Task { await state.saveAll() }
+        } label: {
+            HStack(spacing: 8) {
+                if let progress = state.batchProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                    Text("保存中 \(progress.done)/\(progress.total)")
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    Image(systemName: "square.and.arrow.down.on.square")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("全部保存（\(result.assets.count)）")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(Theme.brand, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(state.isBatchSaving)
+        .padding(.top, 6)
+    }
+}
+
+// MARK: - 单条资源
+
+struct AssetRow: View {
+
+    let asset: MediaAsset
+    @EnvironmentObject private var state: AppState
+
+    private var isSaving: Bool { state.savingIDs.contains(asset.id) }
+    private var isSaved: Bool { state.savedIDs.contains(asset.id) }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            thumbnail
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(asset.title.isEmpty ? asset.kind.label : asset.title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                HStack(spacing: 5) {
+                    Text(kindTag)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.platformColor(MediaPlatform.allCases.first { $0.displayName == asset.platform } ?? .unknown))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            (Theme.platformColor(MediaPlatform.allCases.first { $0.displayName == asset.platform } ?? .unknown)).opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 3)
+                        )
+
+                    if !asset.note.isEmpty {
+                        Text(asset.note)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            saveButton
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+    }
+
+    private var kindTag: String {
+        switch asset.kind {
+        case .video: return "视频"
+        case .image: return "图片"
+        case .audio: return "音频"
+        }
+    }
+
+    // MARK: 缩略图
+
+    private var thumbnail: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Theme.soft)
+
+            if let cover = asset.coverURL {
+                AsyncImage(url: cover) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    default:
+                        Image(systemName: asset.kind.symbolName)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Theme.indigo.opacity(0.75))
+                    }
+                }
+            } else {
+                Image(systemName: asset.kind.symbolName)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.indigo.opacity(0.75))
+            }
+
+            if asset.kind == .video {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .shadow(radius: 2)
+                    .offset(x: 15, y: 15)
+            }
+        }
+        .frame(width: 54, height: 54)
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    // MARK: 保存按钮
+
+    private var saveButton: some View {
+        Button {
+            Task { await state.save(asset) }
+        } label: {
+            Group {
+                if isSaving {
+                    ProgressView().controlSize(.small)
+                } else if isSaved {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.green)
+                } else {
+                    Image(systemName: asset.kind == .audio ? "arrow.down.doc.fill" : "arrow.down.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Theme.indigo)
+                }
+            }
+            .frame(width: 34, height: 34)
+        }
+        .buttonStyle(.plain)
+        .disabled(isSaving || isSaved)
+    }
+}
