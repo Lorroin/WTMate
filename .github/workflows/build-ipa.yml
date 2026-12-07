@@ -169,8 +169,7 @@ jobs:
       - name: Verify bundle structure
         run: |
           set -e
-          APP="build/WTMate.xcarchive/Products/Applications/WTMate.app"
-          PLISTBUDDY=/usr/libexec/PlistBuddy
+          APP="build/WTMate.xcarchive/Products/Applications/WTMate.app"          PLISTBUDDY=/usr/libexec/PlistBuddy
 
           MAIN_ID=$($PLISTBUDDY -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
           MAIN_VER=$($PLISTBUDDY -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
@@ -225,6 +224,39 @@ jobs:
             exit 1
           fi
           echo "structure OK"
+
+      # 用 CODE_SIGNING_ALLOWED=NO 构建出来的二进制可能没有 LC_CODE_SIGNATURE，
+      # 如果 __LINKEDIT 里也没预留空间，用户拿去做重签名会直接失败。
+      # 这里拷一份做 ad-hoc 签名实测 —— 能签上就说明用户那边也能签。
+      - name: Verify the build accepts a new signature
+        run: |
+          set -e
+          APP="build/WTMate.xcarchive/Products/Applications/WTMate.app"
+          rm -rf /tmp/SignProbe.app
+          cp -R "$APP" /tmp/SignProbe.app
+
+          if codesign --force --sign - --timestamp=none /tmp/SignProbe.app 2>/tmp/sign.log; then
+            echo "✅ ad-hoc 签名成功，用户自己做重签名不会被拒"
+            codesign -dv --verbose=2 /tmp/SignProbe.app 2>&1 | grep -E "Identifier|Format|CodeDirectory|Signature|Sealed" || true
+          else
+            echo "::error::二进制无法接受新签名，用户重签会失败"
+            cat /tmp/sign.log
+            exit 1
+          fi
+
+          # 扩展单独验一次
+          if [ -d /tmp/SignProbe.app/PlugIns/ShareExtension.appex ]; then
+            codesign --force --sign - --timestamp=none /tmp/SignProbe.app/PlugIns/ShareExtension.appex 2>&1 \
+              && echo "✅ 分享扩展也可签名" \
+              || { echo "::error::分享扩展无法签名"; exit 1; }
+          fi
+
+          # 记录两个二进制的 LC_CODE_SIGNATURE 状态，便于回溯
+          for BIN in "/tmp/SignProbe.app/WTMate" "/tmp/SignProbe.app/PlugIns/ShareExtension.appex/ShareExtension"; do
+            [ -f "$BIN" ] || continue
+            echo "--- $BIN ---"
+            otool -l "$BIN" 2>/dev/null | grep -A3 "LC_CODE_SIGNATURE" || echo "(签名段由 codesign 动态添加)"
+          done
 
       - name: Package Payload -> ipa
         run: |
