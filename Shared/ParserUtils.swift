@@ -2,11 +2,26 @@ import Foundation
 
 // MARK: - 正则
 
+/// 正则编译缓存。
+/// 解析一个分享页会触发几十到上百次 firstMatch，每次 `try? NSRegularExpression(...)`
+/// 都是一次真实的编译开销（几十微秒到毫秒级），缓存后只剩一次。
+enum RegexCache {
+    private static let cache = NSCache<NSString, NSRegularExpression>()
+
+    static func get(_ pattern: String, _ options: NSRegularExpression.Options) -> NSRegularExpression? {
+        let key = "\(options.rawValue)|\(pattern)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        cache.setObject(re, forKey: key)
+        return re
+    }
+}
+
 extension String {
 
     /// 返回第一个匹配（默认取第 1 个捕获组；无捕获组时返回整段）
     func firstMatch(_ pattern: String, group: Int = 1, options: NSRegularExpression.Options = [.caseInsensitive, .dotMatchesLineSeparators]) -> String? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        guard let re = RegexCache.get(pattern, options) else { return nil }
         let ns = self as NSString
         guard let m = re.firstMatch(in: self, options: [], range: NSRange(location: 0, length: ns.length)) else { return nil }
         let idx = (m.numberOfRanges > group) ? group : 0
@@ -18,7 +33,7 @@ extension String {
 
     /// 返回全部匹配（默认取第 1 个捕获组）
     func allMatches(_ pattern: String, group: Int = 1, options: NSRegularExpression.Options = [.caseInsensitive, .dotMatchesLineSeparators]) -> [String] {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return [] }
+        guard let re = RegexCache.get(pattern, options) else { return [] }
         let ns = self as NSString
         let all = re.matches(in: self, options: [], range: NSRange(location: 0, length: ns.length))
         return all.compactMap { m in

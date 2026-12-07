@@ -103,20 +103,10 @@ enum SaveService {
         }
     }
 
-    static func saveImage(image: UIImage) async throws {
-        guard await requestPermission() else { throw SaveError.permissionDenied }
-        do {
-            try await PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.creationRequestForAsset(from: image)
-            }
-        } catch {
-            throw SaveError.failed(error.localizedDescription)
-        }
-    }
-
     /// 统一入口：先落本地，再按类型写相册
-    static func save(asset: MediaAsset) async throws {
-        let local = try await MediaDownloader.shared.download(asset)
+    /// progress 在 0…1 之间，来自下载器的 `didWriteData`
+    static func save(asset: MediaAsset, progress: ((Double) -> Void)? = nil) async throws {
+        let local = try await MediaDownloader.shared.download(asset, progress: progress)
         switch asset.kind {
         case .video:
             try await saveVideo(at: local)

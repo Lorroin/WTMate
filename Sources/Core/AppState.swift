@@ -21,6 +21,7 @@ final class AppState: ObservableObject {
 
     @Published var savingIDs: Set<UUID> = []
     @Published var savedIDs: Set<UUID> = []
+    @Published var downloadProgress: [UUID: Double] = [:]
     @Published var batchProgress: (done: Int, total: Int)? = nil
     @Published var selectedTab: Int = 0
 
@@ -78,10 +79,20 @@ final class AppState: ObservableObject {
     func save(_ asset: MediaAsset) async {
         guard !savingIDs.contains(asset.id) else { return }
         savingIDs.insert(asset.id)
-        defer { savingIDs.remove(asset.id) }
+        downloadProgress[asset.id] = 0
+        defer {
+            savingIDs.remove(asset.id)
+            downloadProgress.removeValue(forKey: asset.id)
+        }
 
         do {
-            try await SaveService.save(asset: asset)
+            try await SaveService.save(asset: asset) { [weak self] p in
+                guard let self else { return }
+                // 下载器在后台线程回调，回到主线程更新 UI
+                Task { @MainActor in
+                    self.downloadProgress[asset.id] = min(0.99, p)
+                }
+            }
             savedIDs.insert(asset.id)
             showToast(asset.kind == .audio ? "已导出到「文件 → WTMate → Downloads」" : "已保存到相册（原画质）")
         } catch {
@@ -177,16 +188,6 @@ final class AppState: ObservableObject {
 
         input = text
         await parse()
-    }
-
-    // MARK: - 剪贴板
-
-    func readClipboard() {
-        guard let text = UIPasteboard.general.string, !text.isEmpty else {
-            showToast("剪贴板里没有内容", error: true)
-            return
-        }
-        input = text
     }
 
     // MARK: - Toast

@@ -174,7 +174,7 @@ struct AssetRow: View {
         } label: {
             Group {
                 if isSaving {
-                    ProgressView().controlSize(.small)
+                    progressRing
                 } else if isSaved {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 22))
@@ -189,5 +189,23 @@ struct AssetRow: View {
         }
         .buttonStyle(.plain)
         .disabled(isSaving || isSaved)
+    }
+
+    /// 下载进度环：外圈底，内圈按 fraction 走，中间显示百分比
+    private var progressRing: some View {
+        let p = max(0, min(1, state.downloadProgress[asset.id] ?? 0))
+        return ZStack {
+            Circle()
+                .stroke(Theme.indigo.opacity(0.18), lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: max(0.02, p))
+                .stroke(Theme.indigo, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.15), value: p)
+            Text(p > 0 ? "\(Int(p * 100))" : "…")
+                .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.indigo)
+        }
+        .frame(width: 26, height: 26)
     }
 }

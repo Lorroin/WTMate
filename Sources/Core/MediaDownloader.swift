@@ -12,7 +12,18 @@ enum DownloadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badStatus(let c):
-            return "下载失败：服务器返回 HTTP \(c)"
+            switch c {
+            case 403:
+                return "下载被 CDN 拒绝（403）：直链通常 1–2 小时就过期，重新解析一次即可"
+            case 404:
+                return "下载失败（404）：资源已被删除或直链失效，重新解析一次"
+            case 429:
+                return "下载被限流（429）：等几十秒再点保存"
+            case 500...599:
+                return "源站错误（\(c)）：稍后重试"
+            default:
+                return "下载失败：服务器返回 HTTP \(c)"
+            }
         case .emptyFile:
             return "下载失败：文件为空"
         case .mergeFailed(let s):
@@ -104,23 +115,29 @@ final class MediaDownloader: @unchecked Sendable {
     // MARK: 对外入口
 
     /// 下载一条资源。带 DASH 音轨的会并行下载后用无损封装合并。
-    func download(_ asset: MediaAsset) async throws -> URL {
+    /// progress 回调在 0…1 之间，分片下载时按片数推进。
+    func download(_ asset: MediaAsset,
+                  progress: ((Double) -> Void)? = nil) async throws -> URL {
         if let audioRemote = asset.audioURL {
-            // 视频与音频并行下载
+            // 视频为主，进度先按视频算，合并阶段固定停在 0.95
             async let videoTask = fetch(asset.remoteURL,
                                         headers: asset.headers,
-                                        filename: asset.safeFileName)
+                                        filename: asset.safeFileName,
+                                        progress: { p in progress?(p * 0.9) })
             async let audioTask = fetch(audioRemote,
                                         headers: asset.headers,
-                                        filename: "audio-\(asset.id.uuidString.prefix(8)).m4a")
+                                        filename: "audio-\(asset.id.uuidString.prefix(8)).m4a",
+                                        progress: nil)
 
             let (videoLocal, audioLocal) = try await (videoTask, audioTask)
 
             let output = downloadsDirectory.appendingPathComponent("mux-" + asset.safeFileName)
             do {
+                progress?(0.95)
                 try await AudioVideoMerger.merge(video: videoLocal, audio: audioLocal, to: output)
                 try? FileManager.default.removeItem(at: videoLocal)
                 try? FileManager.default.removeItem(at: audioLocal)
+                progress?(1.0)
                 return output
             } catch {
                 // 合并失败时保留两个源文件，让用户至少不丢数据
@@ -130,17 +147,18 @@ final class MediaDownloader: @unchecked Sendable {
             }
         }
 
-        return try await fetch(asset.remoteURL, headers: asset.headers, filename: asset.safeFileName)
-    }
-
-    /// 下载纯数据（图片等），不做任何解码，原样落盘
-    func fetchRaw(_ url: URL, headers: [String: String], filename: String) async throws -> URL {
-        try await fetch(url, headers: headers, filename: filename)
+        return try await fetch(asset.remoteURL,
+                               headers: asset.headers,
+                               filename: asset.safeFileName,
+                               progress: progress)
     }
 
     // MARK: 单文件下载
 
-    private func fetch(_ url: URL, headers: [String: String], filename: String) async throws -> URL {
+    private func fetch(_ url: URL,
+                       headers: [String: String],
+                       filename: String,
+                       progress: ((Double) -> Void)? = nil) async throws -> URL {
         let dest = uniqueDestination(for: filename)
 
         // 探测：支持 Range 且体积够大就走分片并发
@@ -149,7 +167,7 @@ final class MediaDownloader: @unchecked Sendable {
            probe.size >= Config.chunkThreshold,
            probe.size <= Config.maxChunkedSize {
             do {
-                try await downloadChunked(url, headers: headers, size: probe.size, to: dest)
+                try await downloadChunked(url, headers: headers, size: probe.size, to: dest, progress: progress)
                 return dest
             } catch {
                 // 分片任何一步失败 → 清掉半成品，退回单连接
@@ -157,25 +175,7 @@ final class MediaDownloader: @unchecked Sendable {
             }
         }
 
-        return try await downloadSingle(url, headers: headers, to: dest)
-    }
-
-    // MARK: 按 Content-Type 校正扩展名
-
-    /// 很多图床 URL 没有后缀（小红书 `...!nd_dft_wlteh_webp_3`），
-    /// 若把 webp 存成 .jpg/.mp4，PhotoKit 会直接拒收。这里按响应头改回真实类型。
-    private static func extensionForContentType(_ contentType: String?) -> String? {
-        guard let ct = contentType?.lowercased() else { return nil }
-        if ct.contains("image/webp") { return "webp" }
-        if ct.contains("image/jpeg") || ct.contains("image/jpg") { return "jpg" }
-        if ct.contains("image/png") { return "png" }
-        if ct.contains("image/heic") || ct.contains("image/heif") { return "heic" }
-        if ct.contains("image/gif") { return "gif" }
-        if ct.contains("video/mp4") { return "mp4" }
-        if ct.contains("video/quicktime") { return "mov" }
-        if ct.contains("audio/mpeg") { return "mp3" }
-        if ct.contains("audio/mp4") || ct.contains("audio/x-m4a") { return "m4a" }
-        return nil
+        return try await downloadSingle(url, headers: headers, to: dest, progress: progress)
     }
 
     // MARK: 探测体积 / Range 支持
@@ -212,24 +212,35 @@ final class MediaDownloader: @unchecked Sendable {
     // MARK: 单连接下载
 
     @discardableResult
-    private func downloadSingle(_ url: URL, headers: [String: String], to dest: URL) async throws -> URL {
+    private func downloadSingle(_ url: URL,
+                                headers: [String: String],
+                                to dest: URL,
+                                progress: ((Double) -> Void)? = nil) async throws -> URL {
         var req = URLRequest(url: url)
         req.setValue(UA.iphone, forHTTPHeaderField: "User-Agent")
         for (k, v) in headers where !k.eq("Accept-Encoding") {
             req.setValue(v, forHTTPHeaderField: k)
         }
 
-        let (tmp, resp) = try await session.download(for: req,
-                                                     delegate: RedirectHeaderDelegate(headers: headers))
-        guard let http = resp as? HTTPURLResponse else {
-            throw DownloadError.badStatus(-1)
+        // 走带进度的下载器；它内部已经处理了跨域 302 的请求头保留
+        do {
+            return try await ProgressDownloader.shared.download(req, to: dest, progress: progress)
+        } catch let e as DownloadError {
+            // 403/429 属于直链时效问题，重试一次通常没用，直接报给用户
+            switch e {
+            case .badStatus(let code) where code == 403 || code == 429 || code == 404:
+                throw e
+            default:
+                break
+            }
+            // 其它错误重试一次（网络抖动）
+            try? FileManager.default.removeItem(at: dest)
+            return try await ProgressDownloader.shared.download(req, to: dest, progress: progress)
+        } catch {
+            // 网络层错误，重试一次
+            try? FileManager.default.removeItem(at: dest)
+            return try await ProgressDownloader.shared.download(req, to: dest, progress: progress)
         }
-        guard (200...299).contains(http.statusCode) else {
-            throw DownloadError.badStatus(http.statusCode)
-        }
-        return try moveInto(tmp,
-                            to: dest,
-                            contentType: http.value(forHTTPHeaderField: "Content-Type"))
     }
 
     // MARK: 分片并发下载
@@ -237,7 +248,8 @@ final class MediaDownloader: @unchecked Sendable {
     private func downloadChunked(_ url: URL,
                                  headers: [String: String],
                                  size: Int64,
-                                 to dest: URL) async throws {
+                                 to dest: URL,
+                                 progress: ((Double) -> Void)? = nil) async throws {
         var count = Int(size / Config.minChunkSize)
         count = min(max(count, 2), Config.maxChunks)
         let chunk = size / Int64(count)
@@ -254,7 +266,11 @@ final class MediaDownloader: @unchecked Sendable {
 
             var acc: [(Int, URL)] = []
             do {
-                for try await item in group { acc.append(item) }
+                for try await item in group {
+                    acc.append(item)
+                    // 分片完成度占 90%，剩下的留给拼接
+                    progress?(Double(acc.count) / Double(count) * 0.9)
+                }
             } catch {
                 for (_, f) in acc { try? FileManager.default.removeItem(at: f) }
                 throw error
@@ -325,30 +341,6 @@ final class MediaDownloader: @unchecked Sendable {
     }
 
     // MARK: 落盘
-
-    @discardableResult
-    private func moveInto(_ tmp: URL, to dest: URL, contentType: String?) throws -> URL {
-        var final = dest
-        if let ext = Self.extensionForContentType(contentType),
-           ext != dest.pathExtension.lowercased() {
-            final = dest.deletingPathExtension().appendingPathExtension(ext)
-        }
-
-        try? FileManager.default.removeItem(at: final)
-        do {
-            try FileManager.default.moveItem(at: tmp, to: final)
-        } catch {
-            try FileManager.default.copyItem(at: tmp, to: final)
-            try? FileManager.default.removeItem(at: tmp)
-        }
-
-        let size = (try? FileManager.default.attributesOfItem(atPath: final.path)[.size] as? NSNumber)?.int64Value ?? 0
-        guard size > 0 else {
-            try? FileManager.default.removeItem(at: final)
-            throw DownloadError.emptyFile
-        }
-        return final
-    }
 
     private func uniqueDestination(for filename: String) -> URL {
         var dest = downloadsDirectory.appendingPathComponent(filename)

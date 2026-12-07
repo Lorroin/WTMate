@@ -72,5 +72,9 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+
+	<!-- 只用系统 HTTPS，不含自研加密算法。上架/签名都不需要额外说明 -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

@@ -8,27 +8,21 @@ final class AppSettings: ObservableObject {
     private enum Key {
         static let endpoint = "parse_api_endpoint"
         static let autoSave = "auto_save_after_parse"
-        static let keepAudio = "keep_audio_track"
-        static let mobileUA = "force_mobile_ua"
     }
 
+    /// 聚合解析接口，配了就会在平台接口失败时兜底
     @Published var endpoint: String {
         didSet { UserDefaults.standard.set(endpoint, forKey: Key.endpoint) }
     }
 
+    /// 解析完自动保存全部资源
     @Published var autoSave: Bool {
         didSet { UserDefaults.standard.set(autoSave, forKey: Key.autoSave) }
     }
 
-    @Published var keepAudioTrack: Bool {
-        didSet { UserDefaults.standard.set(keepAudioTrack, forKey: Key.keepAudio) }
-    }
-
     private init() {
         let d = UserDefaults.standard
-        let raw = d.string(forKey: Key.endpoint) ?? ""
-        endpoint = raw
+        endpoint = d.string(forKey: Key.endpoint) ?? ""
         autoSave = d.bool(forKey: Key.autoSave)
-        keepAudioTrack = d.object(forKey: Key.keepAudio) as? Bool ?? true
     }
 }

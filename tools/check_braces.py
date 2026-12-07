@@ -1,6 +1,6 @@
-import os, sys
+﻿import os, sys
 
-ROOT = r"C:\Users\Administrator\Documents\deepseek-harness\default-workspace\WTMate"
+ROOT = r"C:\Users\Administrator\Desktop\WTMate"
 
 
 def blank(seg: str) -> str:
