@@ -17,6 +17,8 @@ final class AppState: ObservableObject {
     @Published var result: ParseResult?
     @Published var errorMessage: String?
     @Published var errorSuggestion: String?
+    @Published var showPermissionAlert: Bool = false
+    @Published var savedBanner: String?
     @Published var toast: ToastMessage?
     @Published var detectedPlatform: MediaPlatform = .unknown
 
@@ -71,8 +73,17 @@ final class AppState: ObservableObject {
         }
         guard !isParsing else { return }
 
+        // 一次贴了好几条 → 逐条解析，最后合并成一个结果
+        let links = LinkExtractor.extractAll(from: text)
+        if links.count > 1 {
+            await parseBatch(links)
+            return
+        }
+
         isParsing = true
         errorMessage = nil
+        errorSuggestion = nil
+        savedBanner = nil
         result = nil
         savedIDs.removeAll()
         selectedIDs.removeAll()
@@ -118,6 +129,71 @@ final class AppState: ObservableObject {
 
     // MARK: - 保存
 
+    /// 批量：一次贴了多条链接时逐条解析，把资源合并到一个结果里
+    private func parseBatch(_ links: [URL]) async {
+        isParsing = true
+        errorMessage = nil
+        errorSuggestion = nil
+        savedBanner = nil
+        result = nil
+        savedIDs.removeAll()
+        selectedIDs.removeAll()
+        downloadProgress.removeAll()
+
+        var merged: [MediaAsset] = []
+        var firstTitle: String?
+        var failed = 0
+        var lastError: String?
+        var seen = Set<String>()
+
+        defer {
+            isParsing = false
+            stage = ""
+        }
+
+        for (i, url) in links.enumerated() {
+            stage = "解析 \(i + 1)/\(links.count)…"
+            do {
+                let r = try await ParserRegistry.shared.parse(text: url.absoluteString)
+                if firstTitle == nil { firstTitle = r.title }
+                for a in r.assets {
+                    // 同一资源可能被重复贴到，按 remoteURL 去重
+                    let key = a.remoteURL.absoluteString
+                    if seen.insert(key).inserted {
+                        merged.append(a)
+                    }
+                }
+            } catch {
+                failed += 1
+                if lastError == nil {
+                    lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                }
+            }
+        }
+
+        guard !merged.isEmpty else {
+            errorMessage = "\(links.count) 条链接全部失败" + (lastError.map { "：\($0)" } ?? "")
+            errorSuggestion = "检查链接是否有效，或者一条一条试，看看是哪条出的问题"
+            return
+        }
+
+        let combined = ParseResult(platform: failed > 0 ? "批量（\(links.count - failed)/\(links.count)）" : "批量",
+                                   title: firstTitle ?? "\(merged.count) 项资源",
+                                   sourceURL: links[0],
+                                   assets: merged)
+        result = combined
+        selectedIDs = Set(merged.map(\.id))
+        history.add(combined)
+
+        var msg = "\(links.count) 条链接，解析到 \(merged.count) 项"
+        if failed > 0 { msg += "，\(failed) 条失败" }
+        showToast(msg, error: failed > 0)
+
+        if settings.autoSave {
+            await saveSelected()
+        }
+    }
+
     func save(_ asset: MediaAsset) async {
         guard !savingIDs.contains(asset.id) else { return }
 
@@ -137,9 +213,14 @@ final class AppState: ObservableObject {
                 }
             }
             savedIDs.insert(asset.id)
+            savedBanner = "已保存到相册（原画质）"
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             showToast(asset.kind == .audio ? "已导出到「文件 → WTMate → Downloads」" : "已保存到相册（原画质）")
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if let se = error as? SaveError {
+                if case .permissionDenied = se { showPermissionAlert = true }
+            }
             showToast(message, error: true)
         }
     }
@@ -196,6 +277,10 @@ final class AppState: ObservableObject {
             return
         } else {
             parts.append("保存 \(list.count - failed)/\(list.count)")
+        }
+        if failed < list.count {
+            savedBanner = "已保存 \(list.count - failed) 项"
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
         showToast(parts.joined(separator: "，"), error: failed > 0)
     }
@@ -257,6 +342,7 @@ final class AppState: ObservableObject {
         result = nil
         errorMessage = nil
         errorSuggestion = nil
+        savedBanner = nil
         savedIDs.removeAll()
         selectedIDs.removeAll()
         downloadProgress.removeAll()

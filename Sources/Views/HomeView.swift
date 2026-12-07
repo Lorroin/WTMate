@@ -253,6 +253,17 @@ struct HomeView: View {
                 }
             }
 
+            Button {
+                Task { await state.parse() }
+            } label: {
+                Label("重试", systemImage: "arrow.clockwise")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .controlSize(.small)
+            .padding(.top, 2)
+
             if GenericParser.endpoint == nil {
                 Divider().opacity(0.5)
                 HStack(spacing: 6) {

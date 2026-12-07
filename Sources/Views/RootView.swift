@@ -29,6 +29,16 @@ struct RootView: View {
         .fullScreenCover(item: $state.previewAsset) { asset in
             AssetPreviewView(asset: asset)
         }
+        .alert("需要相册权限", isPresented: $state.showPermissionAlert) {
+            Button("去设置") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("WTMate 需要「添加照片」权限才能把视频写进相册。请在设置里打开后重试。")
+        }
         .overlay(alignment: .top) {
             if let toast = state.toast {
                 ToastView(message: toast)

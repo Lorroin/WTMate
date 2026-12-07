@@ -20,6 +20,28 @@ struct ResultSection: View {
             }
 
             saveButton
+
+            if let banner = state.savedBanner {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    Text(banner)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("去相册") {
+                        // 非公开 scheme，能跳就跳，跳不了就安静失败
+                        if let url = URL(string: "photos-redirect://") {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.indigo)
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 2)
+            }
         }
     }
 

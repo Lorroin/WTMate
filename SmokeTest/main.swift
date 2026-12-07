@@ -195,6 +195,25 @@ ParseCache.shared.clear()
 check("清空后不再命中", ParseCache.shared.cached(for: "unit-test-key") == nil)
 
 
+
+// MARK: - 多链接批量
+
+section("LinkExtractor.extractAll")
+
+let multiText = """
+7.43 复制打开抖音 https://v.douyin.com/abc123/ 看看
+【视频】https://b23.tv/xyz789
+68 小红书 http://xhslink.com/a/QwErTy 复制本条
+"""
+let multiLinks = LinkExtractor.extractAll(from: multiText)
+check("一次抽出 3 条", multiLinks.count == 3, detail: "\(multiLinks.count)")
+check("保持原文顺序", multiLinks.first?.absoluteString.contains("douyin") == true)
+check("三条都能识别平台", multiLinks.allSatisfy { MediaPlatform.detect(from: $0) != .unknown })
+
+let singleText = "只有一条 https://v.douyin.com/solo/"
+check("单条也走 extractAll", LinkExtractor.extractAll(from: singleText).count == 1)
+
+check("无链接返回空数组", LinkExtractor.extractAll(from: "今天天气不错").isEmpty)
 // MARK: - 收尾
 
 print("\n----------------------------------------")

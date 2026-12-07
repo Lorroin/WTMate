@@ -116,5 +116,10 @@ enum SaveService {
             // 音频不进相册，保留在「文件」App 的 Downloads 里
             break
         }
+
+        // 写进相册后清掉本地副本。音频例外 —— 它本来就要靠「文件」导出去。
+        if asset.kind != .audio, AppSettings.shared.deleteAfterSave {
+            try? FileManager.default.removeItem(at: local)
+        }
     }
 }

@@ -119,6 +119,16 @@ struct SettingsView: View {
                 }
             }
             .tint(Theme.indigo)
+
+            Toggle(isOn: $settings.deleteAfterSave) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("保存后清理本地副本")
+                    Text("写进相册后删掉 Downloads 里的文件，避免长期占空间。音频不删，因为要靠「文件」导出去。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(Theme.indigo)
         } header: {
             Text("行为")
         }

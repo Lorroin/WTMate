@@ -27,8 +27,8 @@ struct HistoryView: View {
                                 .swipeActions(edge: .leading) {
                                     Button {
                                         state.input = record.sourceURL.absoluteString
-                                        state.result = record
                                         state.selectedTab = 0
+                                        Task { await state.parse() }
                                     } label: {
                                         Label("打开", systemImage: "arrow.up.right.square")
                                     }
@@ -87,8 +87,8 @@ struct HistoryRow: View {
     var body: some View {
         Button {
             state.input = record.sourceURL.absoluteString
-            state.result = record
             state.selectedTab = 0
+            Task { await state.parse() }
         } label: {
             HStack(spacing: 12) {
                 ZStack {
