@@ -57,42 +57,133 @@ final class RulesStore: ObservableObject {
         reload()
     }
 
-    func reload() {
-        if let data = try? Data(contentsOf: overrideURL),
-           let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) {
-            rules = doc.rules.filter { $0.enabled }
-            source = "远端覆盖"
-            updatedAt = doc.updatedAt
-            return
-        }
+    // MARK: 读取
 
+    private func builtinDocument() -> RuleDocument {
         guard let url = Bundle.main.url(forResource: "parsers", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) else {
-            rules = []
-            source = "无"
-            updatedAt = "-"
+            return RuleDocument(version: 1, updatedAt: "-", rules: [])
+        }
+        return doc
+    }
+
+    /// 当前生效的完整规则（override 优先，没有则用内置）
+    func currentDocument() -> RuleDocument {
+        if let data = try? Data(contentsOf: overrideURL),
+           let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) {
+            return doc
+        }
+        return builtinDocument()
+    }
+
+    var hasOverride: Bool {
+        FileManager.default.fileExists(atPath: overrideURL.path)
+    }
+
+    func reload() {
+        if hasOverride,
+           let data = try? Data(contentsOf: overrideURL),
+           let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) {
+            rules = doc.rules.filter { $0.enabled }
+            source = "自定义"
+            updatedAt = doc.updatedAt
             return
         }
+        let doc = builtinDocument()
         rules = doc.rules.filter { $0.enabled }
         source = "内置"
         updatedAt = doc.updatedAt
     }
 
-    /// 从远端拉一份规则覆盖内置
+    // MARK: 写入
+
+    private func persist(_ doc: RuleDocument) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(doc)
+        try data.write(to: overrideURL, options: .atomic)
+        reload()
+    }
+
+    private func stamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.string(from: Date())
+    }
+
+    enum ImportMode {
+        case merge     // 同名 id 覆盖，其余保留
+        case replace   // 整份替换
+    }
+
+    /// 导入一份规则。返回导入后生效的条数
+    @discardableResult
+    func importRules(_ doc: RuleDocument, mode: ImportMode) throws -> Int {
+        guard !doc.rules.isEmpty else {
+            throw ParseError.notFound("规则文件里没有任何条目")
+        }
+
+        var next: RuleDocument
+        switch mode {
+        case .replace:
+            next = doc
+        case .merge:
+            var base = currentDocument()
+            var index = Dictionary(uniqueKeysWithValues: base.rules.enumerated().map { ($1.id, $0) })
+            for rule in doc.rules {
+                if let i = index[rule.id] {
+                    base.rules[i] = rule
+                } else {
+                    index[rule.id] = base.rules.count
+                    base.rules.append(rule)
+                }
+            }
+            base.version = max(base.version, doc.version)
+            next = base
+        }
+
+        next.updatedAt = stamp()
+        try persist(next)
+        return next.rules.filter { $0.enabled }.count
+    }
+
+    /// 从原始 JSON 文本导入
+    @discardableResult
+    func importJSON(_ text: String, mode: ImportMode) throws -> Int {
+        let trimmed = text.trimmed
+        guard !trimmed.isEmpty else { throw ParseError.notFound("内容是空的") }
+        guard let data = trimmed.data(using: .utf8) else { throw ParseError.notFound("文本编码异常") }
+
+        // 允许两种写法：完整 {version, rules:[...]} 或者只给一个规则数组 [...]
+        if let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) {
+            return try importRules(doc, mode: mode)
+        }
+        if let list = try? JSONDecoder().decode([PlatformRule].self, from: data) {
+            return try importRules(RuleDocument(version: 1, updatedAt: stamp(), rules: list), mode: mode)
+        }
+        if let single = try? JSONDecoder().decode(PlatformRule.self, from: data) {
+            return try importRules(RuleDocument(version: 1, updatedAt: stamp(), rules: [single]), mode: mode)
+        }
+
+        throw ParseError.notFound("解析不了这段 JSON。需要 {version, rules:[...]}、规则数组，或单条规则对象")
+    }
+
+    /// 删除一条规则（写进 override，内置那份不动）
+    func removeRule(id: String) throws {
+        var doc = currentDocument()
+        doc.rules.removeAll { $0.id == id }
+        doc.updatedAt = stamp()
+        try persist(doc)
+    }
+
+    /// 从远端拉一份规则覆盖
     func refresh(from urlString: String) async throws {
         guard let url = URL(string: urlString.trimmed), url.scheme?.hasPrefix("http") == true else {
             throw ParseError.invalidLink
         }
         let resp = try await HTTPClient.shared.get(url, headers: ["Accept": "application/json"])
-        guard let doc = try? JSONDecoder().decode(RuleDocument.self, from: resp.data) else {
-            throw ParseError.notFound("规则文件格式不对，需要 {version, rules:[...]}")
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(doc)
-        try data.write(to: overrideURL, options: .atomic)
-        reload()
+        _ = try importJSON(resp.text, mode: .replace)
     }
 
     func restoreBuiltin() {

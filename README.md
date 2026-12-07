@@ -274,7 +274,84 @@ https://api.example.com/parse                # 自动追加 ?url=
 
 ---
 
-## 五、画质与下载速度（实现细节）
+## 五、怎么支持一个新平台（不用发版）
+
+只要目标站点把视频地址写在分享页的 HTML/JSON 里，就能用规则接入。
+
+### 1. 在 App 内直接加
+
+**设置 → 解析规则 → 导入规则**，三种方式：
+
+| 方式 | 用法 |
+|---|---|
+| 粘贴 JSON | 把规则贴进输入框，点「合并导入」或「覆盖导入」 |
+| 从文件导入 | 「从文件导入 .json」，选「文件」App 里的规则文件 |
+| 从 URL 拉取 | 填一个返回规则的地址，整份替换 |
+
+接受三种写法，导入即生效：
+
+```jsonc
+// ① 完整文档
+{ "version": 1, "updatedAt": "2026-12-07", "rules": [ {...}, {...} ] }
+
+// ② 规则数组
+[ {...}, {...} ]
+
+// ③ 单条规则
+{ "id": "...", "name": "...", ... }
+```
+
+### 2. 规则怎么写
+
+设置页里有可复制的模板。最小可用版本：
+
+```json
+{
+  "id": "example",
+  "name": "示例平台",
+  "hosts": ["example.com"],
+  "shortHosts": ["s.example.com"],
+  "idPatterns": ["/video/(\\d{6,})"],
+  "userAgent": "iphone",
+  "referer": "https://example.com/",
+  "pages": ["https://example.com/video/{id}"],
+  "markers": ["__INITIAL_STATE__"],
+  "videoPaths": ["data.video.playAddr"],
+  "imagePaths": ["data.images"],
+  "strip": [["\\u002F", "/"]],
+  "enabled": true
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `hosts` | 完整域名后缀。`example.com` 会同时匹配 `www.example.com` |
+| `shortHosts` | 需要先跟随 302 展开的短链域名 |
+| `idPatterns` | 从链接里抽作品 ID 的正则，第一个捕获组 |
+| `pages` | 候选页面，`{id}` 会被替换。按顺序尝试，第一个成功的就用 |
+| `markers` | 页面里 JSON 的起始标记，如 `window.__INITIAL_STATE__` |
+| `videoPaths` | 从 JSON 里取视频地址的路径。`*` 表示任意键或数组展开，`0` 表示下标 |
+| `imagePaths` | 同上，取图片数组 |
+| `strip` | 字符串替换，如 `["playwm", "play"]` 去水印 |
+| `userAgent` | `iphone` / `android` / `douyin` / `kuaishou` / `xhs`，或直接写完整 UA |
+
+`videoPaths` 命中后如果结果为空，引擎会自动降级成「整份 JSON 递归扫媒体链接」，所以路径写得糙一点也常常能出结果。
+
+### 3. 怎么找路径
+
+1. 用 Safari 打开分享页，长按「查看源代码」或存成文件
+2. 搜 `.mp4`、`playAddr`、`masterUrl` 之类的关键词
+3. 从 JSON 根部数到那个字段，中间用点连起来，数组用数字，不确定的键用 `*`
+
+改完直接生效。不改代码、不重新签名、不重装。
+
+### 4. 出问题怎么看
+
+**设置 → 失败样本** 里存着每次失败的链接、阶段、HTTP 状态和页面前 16KB。展开就能看到当时拿到的到底是空 JSON、登录页还是报错页，照着改 `markers` 或 `videoPaths` 就行。
+
+---
+
+## 六、画质与下载速度（实现细节）
 
 ### 画质：全程零重编码
 
@@ -316,7 +393,7 @@ https://api.example.com/parse                # 自动追加 ?url=
 
 ---
 
-## 六、接口挂了怎么修
+## 七、接口挂了怎么修
 
 平台接口大概每季度改一次。定位方法：
 
@@ -331,7 +408,7 @@ https://api.example.com/parse                # 自动追加 ?url=
 
 ---
 
-## 七、目录结构
+## 八、目录结构
 
 ```
 WTMate/
@@ -352,6 +429,8 @@ WTMate/
 │   ├── Core/
 │   │   ├── HTTPClient.swift         # URLSession 封装、UA、短链展开
 │   │   ├── MediaParser.swift        # 解析器协议 + 调度
+│   │   ├── RuleEngine.swift         # 规则引擎（JSON 驱动，可热更新）
+│   │   ├── FailureRecorder.swift    # 失败现场留档
 │   │   ├── MediaDownloader.swift    # 分片并发下载 + 重定向保头 + 无损合并
 │   │   ├── SaveService.swift        # 写相册（原文件直写，零重编码）
 │   │   ├── HistoryStore.swift       # 历史记录（JSON 落盘）
@@ -366,7 +445,7 @@ WTMate/
 
 ---
 
-## 八、常见问题
+## 九、常见问题
 
 **Q：解析成功但下载 403？**
 A：CDN 校验 `Referer`。检查该平台 parser 里 `MediaAsset.headers` 是否带了正确的 `Referer` 和 `User-Agent`。抖音用 `UA.douyinApp`，B 站用 `https://www.bilibili.com`。跨域 302 的头补全由 `RedirectHeaderDelegate` 负责，别再手动丢掉它。
@@ -414,7 +493,7 @@ A：可以。删掉 `project.yml` 里 `WTMate` target 下的 `dependencies` 段�
 
 ---
 
-## 九、边界
+## 十、边界
 
 - 只读取**公开分享链接**里本来就存在的媒体地址，不碰登录态、付费内容、私密作品
 - 不内置任何第三方服务器，解析全部在本机完成，不收集任何数据
