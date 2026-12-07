@@ -90,20 +90,22 @@ jobs:
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
       - name: Run UI smoke tests
-        continue-on-error: false
         run: |
           set -o pipefail
+          # 不传 -quiet：失败时完整日志才有诊断价值
+          # 不传 CODE_SIGNING_ALLOWED=NO：XCUITest 需要一个 Runner app，
+          # 模拟器上用默认的 ad-hoc 签名才能起来
           xcodebuild test \
             -project WTMate.xcodeproj \
             -scheme WTMate \
             -destination "platform=iOS Simulator,id=${{ steps.pick.outputs.udid }}" \
+            -destination-timeout 180 \
             -resultBundlePath build/UITests.xcresult \
             -derivedDataPath build/DerivedDataUITest \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            -parallel-testing-enabled NO \
+            -maximum-concurrent-test-simulator-destinations 1 \
             DEVELOPMENT_TEAM="" \
-            -quiet
+            2>&1 | tail -120
 
       - name: Upload test results
         if: always()
