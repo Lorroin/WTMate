@@ -70,31 +70,6 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-
-            NavigationLink {
-                PlatformHealthView()
-            } label: {
-                HStack {
-                    Label("平台状态", systemImage: "waveform.path.ecg")
-                    Spacer()
-                    let problems = PlatformHealthStore.shared.problemPlatforms.count
-                    Text(problems > 0 ? "\(problems) 个异常" : "正常")
-                        .font(.caption)
-                        .foregroundStyle(problems > 0 ? .orange : .secondary)
-                }
-            }
-
-            NavigationLink {
-                DownloadIndexView()
-            } label: {
-                HStack {
-                    Label("已下载", systemImage: "tray.full")
-                    Spacer()
-                    Text("\(DownloadIndex.shared.count) 条")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
         } header: {
             Text("规则与调试")
         } footer: {

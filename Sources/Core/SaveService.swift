@@ -116,10 +116,5 @@ enum SaveService {
             // 音频不进相册，保留在「文件」App 的 Downloads 里
             break
         }
-
-        // 记进索引，下次遇到同一作品能提示「已经存过了」
-        await MainActor.run {
-            DownloadIndex.shared.record(asset: asset, fileURL: local)
-        }
     }
 }

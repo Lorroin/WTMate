@@ -27,9 +27,6 @@ final class AppState: ObservableObject {
     @Published var batchProgress: (done: Int, total: Int)? = nil
     @Published var selectedTab: Int = 0
     @Published var previewAsset: MediaAsset?
-    @Published var duplicateAsset: MediaAsset?
-    @Published var duplicateInfo: String = ""
-    @Published var showDuplicateAlert: Bool = false
 
     /// 元组不满足 Equatable，不能直接 `!= nil` 判断，这里包一层
     var isBatchSaving: Bool {
@@ -99,7 +96,6 @@ final class AppState: ObservableObject {
             // 默认全选：保持「一键全存」的老习惯，用户想挑再取消
             selectedIDs = Set(parsed.assets.map(\.id))
             history.add(parsed)
-            PlatformHealthStore.shared.record(platform: parsed.platform, result: .success)
 
             if settings.autoSave {
                 await saveSelected()
@@ -108,11 +104,6 @@ final class AppState: ObservableObject {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             errorMessage = message
             errorSuggestion = (error as? ParseError)?.suggestion
-
-            // 记一次平台表现：只有「结构对不上」才是改版信号，内容不存在不算
-            if let pe = error as? ParseError, detectedPlatform != .unknown {
-                PlatformHealthStore.shared.record(platform: detectedPlatform.displayName, error: pe)
-            }
 
             // 失败现场留档，方便事后定位是哪个平台改了结构
             if let url = LinkExtractor.looseExtract(from: text) {
@@ -127,18 +118,8 @@ final class AppState: ObservableObject {
 
     // MARK: - 保存
 
-    func save(_ asset: MediaAsset, force: Bool = false) async {
+    func save(_ asset: MediaAsset) async {
         guard !savingIDs.contains(asset.id) else { return }
-
-        // 下载前先看索引：命中就弹二次确认，别默默往相册里塞第二份
-        if !force, let existing = DownloadIndex.shared.match(asset.remoteURL) {
-            duplicateAsset = asset
-            let fmt = DateFormatter()
-            fmt.dateFormat = "M月d日 HH:mm"
-            duplicateInfo = "\(existing.platform) · \(existing.title)\n下载于 \(fmt.string(from: existing.downloadedAt))"
-            showDuplicateAlert = true
-            return
-        }
 
         savingIDs.insert(asset.id)
         downloadProgress[asset.id] = 0
@@ -171,21 +152,7 @@ final class AppState: ObservableObject {
         }
         guard !isBatchSaving else { return }
 
-        // 批量时跳过已经存过的，避免相册里堆重复文件
-        var skipped = 0
-        var list: [MediaAsset] = []
-        for asset in picked {
-            if DownloadIndex.shared.match(asset.remoteURL) != nil {
-                skipped += 1
-            } else {
-                list.append(asset)
-            }
-        }
-
-        guard !list.isEmpty else {
-            showToast("这 \(skipped) 项之前都保存过了")
-            return
-        }
+        let list = picked
 
         batchProgress = (0, list.count)
 
@@ -230,7 +197,6 @@ final class AppState: ObservableObject {
         } else {
             parts.append("保存 \(list.count - failed)/\(list.count)")
         }
-        if skipped > 0 { parts.append("跳过 \(skipped) 项已下载") }
         showToast(parts.joined(separator: "，"), error: failed > 0)
     }
 

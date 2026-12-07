@@ -37,8 +37,6 @@ jobs:
             Sources/Core/ResponseClassifier.swift \
             Sources/Core/ParseCache.swift \
             Sources/Core/RateLimiter.swift \
-            Sources/Core/DownloadIndex.swift \
-            Sources/Core/PlatformHealth.swift \
             Sources/Parsers/DouyinParser.swift \
             Sources/Parsers/KuaishouParser.swift \
             Sources/Parsers/XiaohongshuParser.swift \
