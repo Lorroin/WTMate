@@ -82,7 +82,6 @@ final class BilibiliParser: MediaParser {
     // MARK: - 取流（DASH 优先，画质最高）
 
     private func buildAsset(bvid: String, cid: Int, title: String, source: URL) async throws -> MediaAsset {
-        let client = HTTPClient.shared
         let headers = apiHeaders
 
         // ★ 顺序很重要：先 DASH（能拿到账号权限内的最高画质），再 html5（720P 兜底）

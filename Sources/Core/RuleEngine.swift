@@ -138,21 +138,38 @@ enum RulePath {
         return current
     }
 
-    /// 从路径结果里收集所有像媒体的 URL
+    /// 从路径结果里收集所有 URL。
+    /// 注意：这里不复用 URLHunter 的「像不像媒体」过滤 —— 路径是规则作者明确指定的，
+    /// 指向什么就是什么，短域名（t.cn、b23.tv）也不该被长度阈值误杀。
     static func urls(_ path: String, in root: Any) -> [String] {
         var out: [String] = []
         for node in values(path, in: root) {
-            if let s = node as? String, s.hasPrefix("http") {
-                out.append(s)
-            } else if let arr = node as? [String] {
-                out.append(contentsOf: arr.filter { $0.hasPrefix("http") })
-            } else {
-                var harvested: [String] = []
-                URLHunter.harvest(node, into: &harvested)
-                out.append(contentsOf: harvested)
-            }
+            collect(node, into: &out)
         }
         return URLHunter.dedupe(out)
+    }
+
+    private static func collect(_ node: Any, into out: inout [String]) {
+        if let s = node as? String {
+            if s.hasPrefix("http") { out.append(s) }
+            return
+        }
+        if let arr = node as? [Any] {
+            for v in arr { collect(v, into: &out) }
+            return
+        }
+        if let dict = node as? [String: Any] {
+            // 常见字段优先，避免把封面也当成正片
+            let preferred = ["url_list", "urlList", "masterUrl", "baseUrl", "base_url",
+                             "main_url", "srcNoMark", "stream_url", "stream_url_hd", "url", "playUrl"]
+            var before = out.count
+            for key in preferred {
+                if let v = dict[key] { collect(v, into: &out) }
+            }
+            if out.count == before {
+                for (_, v) in dict { collect(v, into: &out) }
+            }
+        }
     }
 }
 
