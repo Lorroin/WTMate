@@ -187,7 +187,6 @@ struct SettingsView: View {
         case .weibo: return "视频"
         case .pipix: return "视频 / 图集"
         case .xigua: return "视频"
-        case .wechat: return "需兜底接口"
         case .unknown: return ""
         }
     }

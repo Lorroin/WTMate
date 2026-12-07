@@ -357,7 +357,7 @@ WTMate/
 │   │   ├── HistoryStore.swift       # 历史记录（JSON 落盘）
 │   │   ├── AppSettings.swift        # 设置项
 │   │   └── AppState.swift           # 全局 ViewModel
-│   ├── Parsers/                     # 8 个平台解析器
+│   ├── Parsers/                     # 7 个平台解析器
 │   ├── Views/                       # SwiftUI 界面
 │   └── Resources/Assets.xcassets    # AppIcon + AccentColor
 ├── ShareExtension/                  # 分享扩展

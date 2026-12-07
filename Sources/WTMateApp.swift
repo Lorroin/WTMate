@@ -71,7 +71,6 @@ enum Theme {
         case .weibo: return Color(red: 0.90, green: 0.28, blue: 0.18)
         case .pipix: return Color(red: 0.20, green: 0.62, blue: 0.52)
         case .xigua: return Color(red: 0.95, green: 0.30, blue: 0.30)
-        case .wechat: return Color(red: 0.18, green: 0.72, blue: 0.28)
         case .unknown: return Color.gray
         }
     }

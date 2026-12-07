@@ -46,8 +46,7 @@ final class ParserRegistry: @unchecked Sendable {
             BilibiliParser(),
             WeiboParser(),
             PipixParser(),
-            XiguaParser(),
-            WechatChannelsParser()
+            XiguaParser()
         ]
     }
 

@@ -57,7 +57,6 @@ let cases: [(String, MediaPlatform)] = [
     ("https://weibo.com/tv/show/1034:4000000000000000", .weibo),
     ("https://h5.pipix.com/item/7000000000000000000", .pipix),
     ("https://www.ixigua.com/7000000000000000000", .xigua),
-    ("https://channels.weixin.qq.com/web/pages/feed?feedId=x", .wechat),
     ("https://example.com/foo.mp4", .unknown)
 ]
 for (link, expected) in cases {

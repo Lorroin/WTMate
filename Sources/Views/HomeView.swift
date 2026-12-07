@@ -79,7 +79,7 @@ struct HomeView: View {
 
             HStack(spacing: 8) {
                 metricPill(icon: "video.fill", text: "视频 / 图集 / 音频")
-                metricPill(icon: "bolt.fill", text: "8 大平台")
+                metricPill(icon: "bolt.fill", text: "7 大平台")
             }
         }
         .padding(18)

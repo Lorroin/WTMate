@@ -41,7 +41,6 @@ jobs:
             Sources/Parsers/WeiboParser.swift \
             Sources/Parsers/PipixParser.swift \
             Sources/Parsers/XiguaParser.swift \
-            Sources/Parsers/WechatChannelsParser.swift \
             Sources/Parsers/GenericParser.swift \
             SmokeTest/main.swift
           /tmp/smoke

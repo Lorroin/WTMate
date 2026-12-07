@@ -42,7 +42,6 @@ enum MediaPlatform: String, CaseIterable, Codable, Identifiable {
     case weibo
     case pipix
     case xigua
-    case wechat
     case unknown
 
     var id: String { rawValue }
@@ -56,7 +55,6 @@ enum MediaPlatform: String, CaseIterable, Codable, Identifiable {
         case .weibo: return "微博"
         case .pipix: return "皮皮虾"
         case .xigua: return "西瓜视频"
-        case .wechat: return "微信视频号"
         case .unknown: return "通用"
         }
     }
@@ -70,7 +68,6 @@ enum MediaPlatform: String, CaseIterable, Codable, Identifiable {
         case .weibo: return "bubble.left.and.text.bubble.right"
         case .pipix: return "shrimp"
         case .xigua: return "leaf"
-        case .wechat: return "message"
         case .unknown: return "globe"
         }
     }
@@ -85,8 +82,7 @@ enum MediaPlatform: String, CaseIterable, Codable, Identifiable {
             (.bilibili, ["bilibili.com", "b23.tv", "bilivideo.com", "hdslb.com", "bili2233.cn"]),
             (.weibo, ["weibo.com", "weibo.cn", "t.cn", "weibocdn.com", "sina.com.cn"]),
             (.pipix, ["pipix.com", "pipix.net", "ppxcdn.com"]),
-            (.xigua, ["ixigua.com", "bytedance.com", "pstatp.com"]),
-            (.wechat, ["channels.weixin.qq.com", "weixin.qq.com", "finder.video.qq.com"])
+            (.xigua, ["ixigua.com", "bytedance.com", "pstatp.com"])
         ]
         for (platform, suffixes) in rules {
             if suffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
