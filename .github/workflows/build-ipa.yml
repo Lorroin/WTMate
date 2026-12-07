@@ -16,7 +16,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    # macos-14 在部分账号上会报 "configuration not supported"，macos-13 最稳
+    runs-on: macos-13
     timeout-minutes: 40
 
     steps:
