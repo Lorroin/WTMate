@@ -1,0 +1,16 @@
+name: probe
+on:
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "linux runner ok"; uname -a
+  macos13:
+    runs-on: macos-13
+    steps:
+      - run: echo "macos13 ok"; sw_vers
+  macos15:
+    runs-on: macos-15
+    steps:
+      - run: echo "macos15 ok"; sw_vers
