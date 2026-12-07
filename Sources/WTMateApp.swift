@@ -2,9 +2,24 @@ import SwiftUI
 import UIKit
 import Combine
 
+/// 只有一个职责：把后台 URLSession 的事件交回给下载器
+final class AppDelegate: NSObject, UIApplicationDelegate {
+
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == "com.lcs.wtmate.background-download" else {
+            completionHandler()
+            return
+        }
+        ProgressDownloader.shared.attachBackgroundCompletion(completionHandler)
+    }
+}
+
 @main
 struct WTMateApp: App {
 
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var state = AppState()
 
     var body: some Scene {

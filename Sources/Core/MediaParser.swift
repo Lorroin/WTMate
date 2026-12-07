@@ -3,11 +3,15 @@ import Foundation
 /// 单个平台的解析器
 protocol MediaParser: AnyObject, Sendable {
     var platform: MediaPlatform { get }
+    /// 展示名。规则引擎驱动的解析器没有固定枚举，自己返回名字。
+    var displayName: String { get }
     /// 解析一条分享链接
     func parse(_ url: URL) async throws -> ParseResult
 }
 
 extension MediaParser {
+    var displayName: String { platform.displayName }
+
     func canHandle(_ url: URL) -> Bool {
         MediaPlatform.detect(from: url) == platform
     }
@@ -16,10 +20,10 @@ extension MediaParser {
     func makeResult(title: String, assets: [MediaAsset], source: URL) -> ParseResult {
         var fixed = assets
         for i in fixed.indices {
-            if fixed[i].platform.isEmpty { fixed[i].platform = platform.displayName }
+            if fixed[i].platform.isEmpty { fixed[i].platform = displayName }
             if fixed[i].title.isEmpty { fixed[i].title = title }
         }
-        return ParseResult(platform: platform.displayName,
+        return ParseResult(platform: displayName,
                            title: title,
                            sourceURL: source,
                            assets: fixed)
@@ -42,7 +46,8 @@ final class ParserRegistry: @unchecked Sendable {
             BilibiliParser(),
             WeiboParser(),
             PipixParser(),
-            XiguaParser()
+            XiguaParser(),
+            WechatChannelsParser()
         ]
     }
 
@@ -60,25 +65,37 @@ final class ParserRegistry: @unchecked Sendable {
             throw ParseError.invalidLink
         }
 
-        // 2) 匹配解析器
+        var primaryError: Error?
+
+        // 2) 内置解析器
         if let p = parser(for: url) {
             do {
                 let result = try await p.parse(url)
                 if !result.assets.isEmpty { return result }
             } catch {
-                // 主解析失败 → 尝试聚合 API 兜底
-                if let fallback = try? await GenericParser().parse(url), !fallback.assets.isEmpty {
-                    return fallback
-                }
-                throw error
+                primaryError = error
             }
         }
 
-        // 3) 未匹配平台 → 聚合 API / 通用 HTML 解析
+        // 3) 规则引擎：内置失败时换一条取数路径再试
+        if let rule = RulesStore.shared.match(url) {
+            do {
+                let result = try await RuleBasedParser(rule: rule).parse(url)
+                if !result.assets.isEmpty { return result }
+            } catch {
+                if primaryError == nil { primaryError = error }
+            }
+        }
+
+        // 4) 聚合接口
         if let result = try? await GenericParser().parse(url), !result.assets.isEmpty {
             return result
         }
 
+        if let primaryError { throw primaryError }
         throw ParseError.unsupported(MediaPlatform.detect(from: url).displayName)
     }
+
+    /// 给冒烟测试用：直接跑某个内置解析器
+    func allParsers() -> [MediaParser] { parsers }
 }

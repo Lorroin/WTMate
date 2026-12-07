@@ -9,12 +9,15 @@ struct SettingsView: View {
     @State private var storageText: String = "计算中…"
     @State private var showClearConfirm = false
     @State private var showHelp = false
+    @State private var ruleCount: Int = 0
+    @State private var sampleCount: Int = 0
 
     var body: some View {
         NavigationStack {
             Form {
                 endpointSection
                 behaviorSection
+                toolsSection
                 storageSection
                 platformSection
                 helpSection
@@ -22,7 +25,11 @@ struct SettingsView: View {
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear(perform: refreshStorage)
+            .onAppear {
+                refreshStorage()
+                ruleCount = RulesStore.shared.rules.count
+                sampleCount = FailureRecorder.list().count
+            }
             .confirmationDialog("清空已下载的临时文件？", isPresented: $showClearConfirm, titleVisibility: .visible) {
                 Button("清空", role: .destructive) {
                     MediaDownloader.shared.clearDownloads()
@@ -33,6 +40,40 @@ struct SettingsView: View {
             } message: {
                 Text("只删除 App 沙盒内的文件，相册里已保存的内容不受影响。")
             }
+        }
+    }
+
+    // MARK: - 规则与调试
+
+    private var toolsSection: some View {
+        Section {
+            NavigationLink {
+                RulesView()
+            } label: {
+                HStack {
+                    Label("解析规则", systemImage: "list.bullet.rectangle")
+                    Spacer()
+                    Text("\(ruleCount) 条")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            NavigationLink {
+                FailureSamplesView()
+            } label: {
+                HStack {
+                    Label("失败样本", systemImage: "exclamationmark.bubble")
+                    Spacer()
+                    Text("\(sampleCount) 条")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("规则与调试")
+        } footer: {
+            Text("平台接口改版时，改规则 JSON 就能修，不用发新版；失败样本里存着当时的页面片段，能直接看出是哪一层空了。")
         }
     }
 

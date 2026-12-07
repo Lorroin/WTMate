@@ -26,6 +26,9 @@ struct RootView: View {
                 .tag(2)
         }
         .tint(Theme.indigo)
+        .fullScreenCover(item: $state.previewAsset) { asset in
+            AssetPreviewView(asset: asset)
+        }
         .overlay(alignment: .top) {
             if let toast = state.toast {
                 ToastView(message: toast)

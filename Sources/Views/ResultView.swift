@@ -14,12 +14,12 @@ struct ResultSection: View {
                 ForEach(Array(result.assets.enumerated()), id: \.element.id) { index, asset in
                     AssetRow(asset: asset)
                     if index < result.assets.count - 1 {
-                        Divider().opacity(0.4).padding(.leading, 66)
+                        Divider().opacity(0.4).padding(.leading, 100)
                     }
                 }
             }
 
-            saveAllButton
+            saveButton
         }
     }
 
@@ -33,7 +33,21 @@ struct ResultSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+
+                Button {
+                    if state.isAllSelected {
+                        state.clearSelection()
+                    } else {
+                        state.selectAll()
+                    }
+                } label: {
+                    Text(state.isAllSelected ? "取消全选" : "全选")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.indigo)
+                }
+                .buttonStyle(.plain)
             }
+
             Text(result.title)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(3)
@@ -43,11 +57,17 @@ struct ResultSection: View {
         .padding(.bottom, 4)
     }
 
-    // MARK: 全存
+    // MARK: 保存
 
-    private var saveAllButton: some View {
-        Button {
-            Task { await state.saveAll() }
+    private var saveButton: some View {
+        let count = state.assetsToSave.count
+        let title: String = {
+            if state.selectedIDs.isEmpty { return "全部保存（\(result.assets.count)）" }
+            return "保存所选（\(count)）"
+        }()
+
+        return Button {
+            Task { await state.saveSelected() }
         } label: {
             HStack(spacing: 8) {
                 if let progress = state.batchProgress {
@@ -59,7 +79,7 @@ struct ResultSection: View {
                 } else {
                     Image(systemName: "square.and.arrow.down.on.square")
                         .font(.system(size: 14, weight: .bold))
-                    Text("全部保存（\(result.assets.count)）")
+                    Text(title)
                         .font(.subheadline.weight(.semibold))
                 }
             }
@@ -69,7 +89,7 @@ struct ResultSection: View {
             .background(Theme.brand, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(state.isBatchSaving)
+        .disabled(state.isBatchSaving || count == 0)
         .padding(.top, 6)
     }
 }
@@ -83,10 +103,14 @@ struct AssetRow: View {
 
     private var isSaving: Bool { state.savingIDs.contains(asset.id) }
     private var isSaved: Bool { state.savedIDs.contains(asset.id) }
+    private var isSelected: Bool { state.selectedIDs.contains(asset.id) }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            selectionCircle
+
             thumbnail
+                .onTapGesture { state.previewAsset = asset }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(asset.title.isEmpty ? asset.kind.label : asset.title)
@@ -97,13 +121,10 @@ struct AssetRow: View {
                 HStack(spacing: 5) {
                     Text(kindTag)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.platformColor(MediaPlatform.allCases.first { $0.displayName == asset.platform } ?? .unknown))
+                        .foregroundStyle(platformColor)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(
-                            (Theme.platformColor(MediaPlatform.allCases.first { $0.displayName == asset.platform } ?? .unknown)).opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 3)
-                        )
+                        .background(platformColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
 
                     if !asset.note.isEmpty {
                         Text(asset.note)
@@ -122,12 +143,39 @@ struct AssetRow: View {
         .contentShape(Rectangle())
     }
 
+    private var platformColor: Color {
+        Theme.platformColor(MediaPlatform.allCases.first { $0.displayName == asset.platform } ?? .unknown)
+    }
+
     private var kindTag: String {
         switch asset.kind {
         case .video: return "视频"
         case .image: return "图片"
         case .audio: return "音频"
         }
+    }
+
+    // MARK: 勾选
+
+    private var selectionCircle: some View {
+        Button {
+            state.toggleSelection(asset.id)
+        } label: {
+            ZStack {
+                Circle()
+                    .strokeBorder(isSelected ? Theme.indigo : Color.gray.opacity(0.45), lineWidth: 1.6)
+                    .frame(width: 21, height: 21)
+                if isSelected {
+                    Circle()
+                        .fill(Theme.indigo)
+                        .frame(width: 21, height: 21)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 缩略图
@@ -157,13 +205,21 @@ struct AssetRow: View {
             if asset.kind == .video {
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.92))
                     .shadow(radius: 2)
                     .offset(x: 15, y: 15)
             }
         }
         .frame(width: 54, height: 54)
         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            // 可预览提示
+            Image(systemName: "eye.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.9))
+                .shadow(radius: 1)
+                .padding(2)
+        }
     }
 
     // MARK: 保存按钮

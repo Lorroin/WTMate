@@ -19,10 +19,14 @@ final class ProgressDownloader: NSObject, URLSessionDownloadDelegate, @unchecked
     private var pending: [Int: Pending] = [:]
     private var contentTypes: [Int: String] = [:]
     private let lock = NSLock()
+    /// App 被系统从后台唤起时拿到的回调，全部任务结束后要调一次
+    private var backgroundCompletion: (() -> Void)?
+
+    private static let sessionIdentifier = "com.lcs.wtmate.background-download"
 
     private override init() {
         super.init()
-        let cfg = URLSessionConfiguration.default
+        let cfg = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 1800
         cfg.httpCookieStorage = HTTPCookieStorage.shared
@@ -30,7 +34,18 @@ final class ProgressDownloader: NSObject, URLSessionDownloadDelegate, @unchecked
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.waitsForConnectivity = true
         cfg.httpMaximumConnectionsPerHost = 8
+        // 让系统在后台把事件投递回来（App 未被杀死时）
+        cfg.sessionSendsLaunchEvents = true
+        // 关掉 discretionary，否则系统会挑充电+WiFi 才跑
+        cfg.isDiscretionary = false
         session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+    }
+
+    /// AppDelegate 收到 handleEventsForBackgroundURLSession 时调用
+    func attachBackgroundCompletion(_ handler: @escaping () -> Void) {
+        backgroundCompletion = handler
+        // 访问一次 session 触发系统重连
+        _ = session
     }
 
     // MARK: 对外
@@ -162,5 +177,14 @@ final class ProgressDownloader: NSObject, URLSessionDownloadDelegate, @unchecked
             }
         }
         completionHandler(req)
+    }
+
+    /// 后台 session 的全部事件投递完毕，必须调 completionHandler，否则系统会认为 App 卡死
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.backgroundCompletion?()
+            self.backgroundCompletion = nil
+        }
     }
 }

@@ -1,0 +1,322 @@
+import Foundation
+import Combine
+
+// MARK: - 规则模型
+
+/// 一条平台规则。
+/// 只描述「怎么找」，不描述「怎么调接口」——流程仍由 RuleBasedParser 统一跑，
+/// 这样加新平台只需要改 JSON，不用碰 Swift。
+struct PlatformRule: Codable, Identifiable {
+    var id: String
+    var name: String
+    /// 完整域名后缀，例如 douyin.com
+    var hosts: [String]
+    /// 短链域名，需要先展开
+    var shortHosts: [String]
+    /// 从链接里抽作品 ID 的正则（第一个捕获组）
+    var idPatterns: [String]
+    /// "iphone" / 自定义 UA 串
+    var userAgent: String?
+    var referer: String?
+    /// 候选页面，{id} 会被替换
+    var pages: [String]
+    /// 页面里的 JSON 标记，按顺序尝试
+    var markers: [String]
+    /// 视频地址的 JSON 路径，* 表示任意键或数组展开
+    var videoPaths: [String]
+    /// 图片数组的 JSON 路径
+    var imagePaths: [String]
+    /// 字符串替换规则 [[旧, 新], ...]
+    var strip: [[String]]
+    var enabled: Bool
+    var note: String?
+}
+
+struct RuleDocument: Codable {
+    var version: Int
+    var updatedAt: String
+    var rules: [PlatformRule]
+}
+
+// MARK: - 规则库
+
+final class RulesStore: ObservableObject {
+
+    static let shared = RulesStore()
+
+    @Published private(set) var rules: [PlatformRule] = []
+    @Published private(set) var source: String = "内置"
+    @Published private(set) var updatedAt: String = "-"
+
+    private let overrideURL: URL = {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("rules-override.json")
+    }()
+
+    private init() {
+        reload()
+    }
+
+    func reload() {
+        if let data = try? Data(contentsOf: overrideURL),
+           let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) {
+            rules = doc.rules.filter { $0.enabled }
+            source = "远端覆盖"
+            updatedAt = doc.updatedAt
+            return
+        }
+
+        guard let url = Bundle.main.url(forResource: "parsers", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let doc = try? JSONDecoder().decode(RuleDocument.self, from: data) else {
+            rules = []
+            source = "无"
+            updatedAt = "-"
+            return
+        }
+        rules = doc.rules.filter { $0.enabled }
+        source = "内置"
+        updatedAt = doc.updatedAt
+    }
+
+    /// 从远端拉一份规则覆盖内置
+    func refresh(from urlString: String) async throws {
+        guard let url = URL(string: urlString.trimmed), url.scheme?.hasPrefix("http") == true else {
+            throw ParseError.invalidLink
+        }
+        let resp = try await HTTPClient.shared.get(url, headers: ["Accept": "application/json"])
+        guard let doc = try? JSONDecoder().decode(RuleDocument.self, from: resp.data) else {
+            throw ParseError.notFound("规则文件格式不对，需要 {version, rules:[...]}")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(doc)
+        try data.write(to: overrideURL, options: .atomic)
+        reload()
+    }
+
+    func restoreBuiltin() {
+        try? FileManager.default.removeItem(at: overrideURL)
+        reload()
+    }
+
+    func match(_ url: URL) -> PlatformRule? {
+        guard let host = url.host?.lowercased() else { return nil }
+        return rules.first { rule in
+            rule.hosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        }
+    }
+}
+
+// MARK: - 路径求值
+
+enum RulePath {
+
+    /// 按点分路径取值，`*` 展开字典所有 value 或数组所有元素
+    static func values(_ path: String, in root: Any) -> [Any] {
+        var current: [Any] = [root]
+        for seg in path.split(separator: ".").map(String.init) {
+            var next: [Any] = []
+            for node in current {
+                if seg == "*" {
+                    if let dict = node as? [String: Any] {
+                        next.append(contentsOf: dict.values)
+                    } else if let arr = node as? [Any] {
+                        next.append(contentsOf: arr)
+                    }
+                } else if let idx = Int(seg) {
+                    if let arr = node as? [Any], idx >= 0, idx < arr.count {
+                        next.append(arr[idx])
+                    }
+                } else if let dict = node as? [String: Any], let v = dict[seg] {
+                    next.append(v)
+                }
+            }
+            current = next
+            if current.isEmpty { break }
+        }
+        return current
+    }
+
+    /// 从路径结果里收集所有像媒体的 URL
+    static func urls(_ path: String, in root: Any) -> [String] {
+        var out: [String] = []
+        for node in values(path, in: root) {
+            if let s = node as? String, s.hasPrefix("http") {
+                out.append(s)
+            } else if let arr = node as? [String] {
+                out.append(contentsOf: arr.filter { $0.hasPrefix("http") })
+            } else {
+                var harvested: [String] = []
+                URLHunter.harvest(node, into: &harvested)
+                out.append(contentsOf: harvested)
+            }
+        }
+        return URLHunter.dedupe(out)
+    }
+}
+
+// MARK: - 规则驱动的解析器
+
+final class RuleBasedParser: MediaParser {
+
+    let platform: MediaPlatform = .unknown
+    let displayName: String
+
+    private let rule: PlatformRule
+
+    init(rule: PlatformRule) {
+        self.rule = rule
+        self.displayName = rule.name
+    }
+
+    func canHandle(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        let all = rule.hosts + rule.shortHosts
+        return all.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    func parse(_ url: URL) async throws -> ParseResult {
+        let client = HTTPClient.shared
+        let ua = resolveUA(rule.userAgent)
+        var headers: [String: String] = ["User-Agent": ua]
+        if let ref = rule.referer { headers["Referer"] = ref }
+
+        // 1) 展开短链
+        var finalURL = url
+        let host = url.host?.lowercased() ?? ""
+        if rule.shortHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            finalURL = (try? await client.expand(url, headers: headers)) ?? url
+        }
+
+        // 2) 抽 ID
+        var workID: String?
+        for p in rule.idPatterns {
+            if let m = finalURL.absoluteString.firstMatch(p) ?? url.absoluteString.firstMatch(p) {
+                workID = m
+                break
+            }
+        }
+
+        // 3) 逐个候选页尝试
+        var lastPayload: String?
+        var lastStatus: Int?
+        for template in rule.pages {
+            let link = template.replacingOccurrences(of: "{id}", with: workID ?? "")
+            guard let pageURL = URL(string: link) else { continue }
+
+            guard let resp = try? await client.get(pageURL, headers: headers) else { continue }
+            lastStatus = resp.statusCode
+            lastPayload = resp.text
+
+            var candidates: [(String, Any)] = []
+            for marker in rule.markers {
+                if let obj = JSONExtractor.parseObject(after: marker, in: resp.text) {
+                    candidates.append((marker, obj))
+                }
+            }
+            // 页面本身可能就是 JSON
+            if let obj = resp.json() {
+                candidates.append(("raw", obj))
+            }
+
+            for (_, root) in candidates {
+                var videoURLs: [String] = []
+                for path in rule.videoPaths {
+                    videoURLs.append(contentsOf: RulePath.urls(path, in: root))
+                }
+                var imageURLs: [String] = []
+                for path in rule.imagePaths {
+                    imageURLs.append(contentsOf: RulePath.urls(path, in: root))
+                }
+
+                // 兜底：整份 JSON 递归采集
+                if videoURLs.isEmpty {
+                    var harvested: [String] = []
+                    URLHunter.harvest(root, into: &harvested)
+                    videoURLs = URLHunter.dedupe(harvested)
+                }
+
+                guard !videoURLs.isEmpty || !imageURLs.isEmpty else { continue }
+
+                let title = extractTitle(from: resp.text) ?? (rule.name + "作品")
+                var assets: [MediaAsset] = []
+
+                for (idx, raw) in imageURLs.enumerated() {
+                    let cleaned = applyStrip(raw)
+                    guard let u = URL(string: cleaned) else { continue }
+                    assets.append(MediaAsset(kind: .image,
+                                             remoteURL: u,
+                                             coverURL: u,
+                                             title: "\(title)_\(idx + 1)",
+                                             platform: rule.name,
+                                             fileExtension: ParseHelpers.fileExtension(for: u),
+                                             headers: headers))
+                }
+
+                for (idx, raw) in videoURLs.enumerated() {
+                    let cleaned = applyStrip(raw)
+                    guard let u = URL(string: cleaned) else { continue }
+                    // 图片链接混进来时跳过
+                    let ext = u.pathExtension.lowercased()
+                    if ["jpg", "jpeg", "png", "webp", "heic"].contains(ext) { continue }
+                    assets.insert(MediaAsset(kind: .video,
+                                             remoteURL: u,
+                                             title: title,
+                                             platform: rule.name,
+                                             fileExtension: "mp4",
+                                             headers: headers,
+                                             note: rule.note ?? ""), at: idx)
+                }
+
+                if !assets.isEmpty {
+                    return ParseResult(platform: rule.name, title: title, sourceURL: url, assets: assets)
+                }
+            }
+        }
+
+        FailureRecorder.record(platform: rule.name,
+                               url: url,
+                               stage: "rule-engine",
+                               status: lastStatus,
+                               message: "规则 \(rule.id) 未命中任何地址",
+                               payload: lastPayload)
+
+        throw ParseError.notFound("\(rule.name)：规则未命中。可在「设置 → 解析规则」里调整 \(rule.id) 的路径")
+    }
+
+    // MARK: 工具
+
+    private func resolveUA(_ raw: String?) -> String {
+        guard let raw else { return UA.iphone }
+        switch raw.lowercased() {
+        case "iphone": return UA.iphone
+        case "android": return UA.android
+        case "douyin": return UA.douyinApp
+        case "kuaishou": return UA.kuaishouApp
+        case "xhs", "xiaohongshu": return UA.xhsApp
+        default: return raw
+        }
+    }
+
+    private func applyStrip(_ s: String) -> String {
+        var out = s.replacingOccurrences(of: "\\u002F", with: "/")
+            .replacingOccurrences(of: "\\/", with: "/")
+            .htmlDecoded
+        for pair in rule.strip where pair.count == 2 {
+            out = out.replacingOccurrences(of: pair[0], with: pair[1])
+        }
+        return out
+    }
+
+    private func extractTitle(from html: String) -> String? {
+        if let t = html.firstMatch(#"<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']{1,120})["']"#) {
+            return t.htmlDecoded.trimmed
+        }
+        if let t = html.firstMatch(#"<title>([^<]{1,120})</title>"#) {
+            let s = t.htmlDecoded.trimmed
+            return s.isEmpty ? nil : s
+        }
+        return ParseHelpers.pageTitle(html)
+    }
+}

@@ -15,10 +15,42 @@ on:
           - minimal
 
 jobs:
+  smoke:
+    name: smoke (logic only)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compile & run parser smoke tests
+        run: |
+          set -euo pipefail
+          swiftc -O -o /tmp/smoke \
+            Shared/MediaAsset.swift \
+            Shared/ParserUtils.swift \
+            Shared/Platform.swift \
+            Sources/Core/HTTPClient.swift \
+            Sources/Core/MediaParser.swift \
+            Sources/Core/RuleEngine.swift \
+            Sources/Core/FailureRecorder.swift \
+            Sources/Parsers/DouyinParser.swift \
+            Sources/Parsers/KuaishouParser.swift \
+            Sources/Parsers/XiaohongshuParser.swift \
+            Sources/Parsers/BilibiliParser.swift \
+            Sources/Parsers/WeiboParser.swift \
+            Sources/Parsers/PipixParser.swift \
+            Sources/Parsers/XiguaParser.swift \
+            Sources/Parsers/WechatChannelsParser.swift \
+            Sources/Parsers/GenericParser.swift \
+            SmokeTest/main.swift
+          /tmp/smoke
+
   build:
-    # 实测：macos-14 报 configuration not supported，macos-13 排不到，macos-15 可用
+    # macos-14 在部分账号上会报 "configuration not supported"，macos-13 排不到，macos-15 可用
     runs-on: macos-15
     timeout-minutes: 40
+    needs: smoke
 
     steps:
       - name: Checkout

@@ -21,13 +21,40 @@ final class AppState: ObservableObject {
 
     @Published var savingIDs: Set<UUID> = []
     @Published var savedIDs: Set<UUID> = []
+    @Published var selectedIDs: Set<UUID> = []
     @Published var downloadProgress: [UUID: Double] = [:]
     @Published var batchProgress: (done: Int, total: Int)? = nil
     @Published var selectedTab: Int = 0
+    @Published var previewAsset: MediaAsset?
 
     /// 元组不满足 Equatable，不能直接 `!= nil` 判断，这里包一层
     var isBatchSaving: Bool {
         batchProgress.map { _ in true } ?? false
+    }
+
+    /// 当前要保存的条目：有勾选就存勾选的，没勾选就全部
+    var assetsToSave: [MediaAsset] {
+        guard let result else { return [] }
+        if selectedIDs.isEmpty { return result.assets }
+        return result.assets.filter { selectedIDs.contains($0.id) }
+    }
+
+    func toggleSelection(_ id: UUID) {
+        if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
+    }
+
+    func selectAll() {
+        guard let result else { return }
+        selectedIDs = Set(result.assets.map(\.id))
+    }
+
+    func clearSelection() {
+        selectedIDs.removeAll()
+    }
+
+    var isAllSelected: Bool {
+        guard let result, !result.assets.isEmpty else { return false }
+        return selectedIDs.count == result.assets.count
     }
 
     let history = HistoryStore()
@@ -47,6 +74,8 @@ final class AppState: ObservableObject {
         errorMessage = nil
         result = nil
         savedIDs.removeAll()
+        selectedIDs.removeAll()
+        downloadProgress.removeAll()
         stage = "识别平台…"
 
         defer {
@@ -63,14 +92,25 @@ final class AppState: ObservableObject {
             let parsed = try await ParserRegistry.shared.parse(text: text)
             stage = "整理资源…"
             result = parsed
+            // 默认全选：保持「一键全存」的老习惯，用户想挑再取消
+            selectedIDs = Set(parsed.assets.map(\.id))
             history.add(parsed)
 
             if settings.autoSave {
-                await saveAll()
+                await saveSelected()
             }
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             errorMessage = message
+
+            // 失败现场留档，方便事后定位是哪个平台改了结构
+            if let url = LinkExtractor.looseExtract(from: text) {
+                FailureRecorder.record(platform: MediaPlatform.detect(from: url).displayName,
+                                       url: url,
+                                       stage: "registry",
+                                       message: message,
+                                       payload: nil)
+            }
         }
     }
 
@@ -101,10 +141,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    func saveAll() async {
-        guard let result else { return }
-        let list = result.assets
-        guard !list.isEmpty else { return }
+    func saveSelected() async {
+        let list = assetsToSave
+        guard !list.isEmpty else {
+            showToast("没有勾选任何条目", error: true)
+            return
+        }
         guard !isBatchSaving else { return }
 
         batchProgress = (0, list.count)
@@ -142,7 +184,7 @@ final class AppState: ObservableObject {
         batchProgress = nil
 
         if failed == 0 {
-            showToast("全部 \(list.count) 项已保存（原画质）")
+            showToast("已保存 \(list.count) 项（原画质）")
         } else if failed == list.count {
             showToast(firstError ?? "全部保存失败", error: true)
         } else {
@@ -207,6 +249,9 @@ final class AppState: ObservableObject {
         result = nil
         errorMessage = nil
         savedIDs.removeAll()
+        selectedIDs.removeAll()
+        downloadProgress.removeAll()
+        previewAsset = nil
         input = ""
         detectedPlatform = .unknown
     }
