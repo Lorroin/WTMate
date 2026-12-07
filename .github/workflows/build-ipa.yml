@@ -16,8 +16,8 @@ on:
 
 jobs:
   build:
-    # macos-14 在部分账号上会报 "configuration not supported"，macos-13 最稳
-    runs-on: macos-13
+    # 实测：macos-14 报 configuration not supported，macos-13 排不到，macos-15 可用
+    runs-on: macos-15
     timeout-minutes: 40
 
     steps:
