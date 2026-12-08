@@ -114,8 +114,7 @@ final class XiaohongshuParser: MediaParser {
         if title.count > 60 { title = String(title.prefix(60)) }
 
         // 作者：note.user.nickname，嗅探器兜底
-        let author = ((note["user"] as? [String: Any])?["nickname"] as? String)
-            .flatMap { \.trimmed.isEmpty ? nil : \.trimmed }
+        let author = (((note["user"] as? [String: Any])?["nickname"] as? String).nonEmptyTrimmed)
             ?? ParseResult.sniffAuthor(from: note)
 
         let h = headers()

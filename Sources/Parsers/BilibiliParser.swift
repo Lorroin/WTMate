@@ -76,8 +76,7 @@ final class BilibiliParser: MediaParser {
             throw lastError ?? ParseError.notFound("没有取到可播放的视频流")
         }
 
-        let author = ((data["owner"] as? [String: Any])?["name"] as? String)
-            .flatMap { \.trimmed.isEmpty ? nil : \.trimmed }
+        let author = (((data["owner"] as? [String: Any])?["name"] as? String).nonEmptyTrimmed)
             ?? ParseResult.sniffAuthor(from: data)
         return ParseResult(platform: platform.displayName, title: title, author: author,
                            sourceURL: url, assets: [asset])

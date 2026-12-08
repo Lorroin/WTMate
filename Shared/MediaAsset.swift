@@ -127,6 +127,18 @@ struct ParseResult: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - 字符串小工具
+
+extension Optional where Wrapped == String {
+    /// 去首尾空白，空串一律当 nil。
+    /// 各个 parser 抓作者名时写法千奇百怪，抽出来省得每处都写一遍。
+    var nonEmptyTrimmed: String? {
+        guard let self else { return nil }
+        let s = self.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+}
+
 /// 解析错误
 ///
 /// 分成四类而不是一类，是因为对用户来说「该怎么办」完全不同：
