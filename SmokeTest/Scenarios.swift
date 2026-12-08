@@ -515,6 +515,25 @@ private func scenariosChunks() {
 
     ChunkStore.removeAll(key: keyA)
     expect("清理后分片不存在", !FileManager.default.fileExists(atPath: f0.path))
+
+    // ── 容量兜底：总量超上限时必须从最旧的开始删到上限以内
+    //    （只按时间清是不够的，单个文件最大 4GB 会走分片）
+    ChunkStore.clearAll()
+    let bulkKey = ChunkStore.key(for: URL(string: "https://cdn.example.com/bulk.bin")!, size: 5000)
+    for i in 0..<5 {
+        try? Data(repeating: 0x42, count: 1000).write(to: ChunkStore.file(key: bulkKey, index: i))
+    }
+    let beforePurge = ChunkStore.totalBytes
+    expect("写入 5×1000 字节", beforePurge >= 5000, "\(beforePurge)")
+
+    // 上限压到 3000，预期只剩 3 个
+    ChunkStore.purge(hours: 1, maxBytes: 3000)
+    let afterPurge = ChunkStore.totalBytes
+    expect("超量后被压到上限内", afterPurge <= 3000, "\(afterPurge)")
+    expect("没有全删光", afterPurge > 0, "\(afterPurge)")
+
+    ChunkStore.clearAll()
+    expect("clearAll 后归零", ChunkStore.totalBytes == 0, "\(ChunkStore.totalBytes)")
 }
 
 // MARK: - 文件名带作者

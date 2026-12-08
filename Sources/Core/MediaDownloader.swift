@@ -193,7 +193,7 @@ final class MediaDownloader: @unchecked Sendable {
                 // 分片失败 → 清掉半成品目标文件，退回单连接重下。
                 // 已完成的分片故意不删：它们靠大小校验判定有效性，
                 // 下次下同一资源能直接复用；坏片则会被判无效重下，
-                // 残留的垃圾由 ChunkStore.purge 在启动时清掉（超过 1GB 会从最旧的开始删）。
+                // 残留的垃圾由 ChunkStore.purge 在启动时清掉（48 小时过期 + 1GB 上限）。
                 try? FileManager.default.removeItem(at: dest)
             }
         }
