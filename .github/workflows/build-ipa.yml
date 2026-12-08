@@ -3,6 +3,7 @@ name: build-ipa
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
     inputs:
       variant:
@@ -293,3 +294,40 @@ jobs:
           path: build/WTMate.xcarchive/dSYMs
           if-no-files-found: ignore
           retention-days: 7
+
+      # 打 tag（v1.7.1 这种）时，把 ipa 挂到 GitHub Release 上，
+      # 这样仓库主页的 Homepage 可以直接指向 releases，用户点进去就能下。
+      - name: Publish release (tag only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          IPA=$(ls build/*.ipa | head -1)
+          SHA=$(shasum -a 256 "$IPA" | cut -d' ' -f1)
+
+          cat > /tmp/notes.md <<EOF
+          ## WTMate ${TAG}
+
+          未签名 IPA，**不能直接安装**。装之前先选一种方式签名：
+
+          - **TrollStore**（iOS 14.0–16.6.1 / 17.0）：传到手机直接用 TrollStore 打开，无需签名
+          - **爱思助手 / Sideloadly**：拖入 ipa，填 Apple ID，Start
+          - **自己 codesign**：仓库里有 \`sign.sh\`
+
+          \`\`\`
+          文件   $(basename "$IPA")
+          大小   $(du -h "$IPA" | cut -f1)
+          SHA256 ${SHA}
+          \`\`\`
+
+          完整说明见 [README](https://github.com/Lorroin/WTMate#二把-ipa-装到-iphone)。
+          EOF
+
+          gh release create "$TAG" "$IPA" build/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "WTMate ${TAG}" \
+            --notes-file /tmp/notes.md \
+            || gh release upload "$TAG" "$IPA" build/*.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+
