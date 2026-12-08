@@ -23,8 +23,8 @@ struct WTMateApp: App {
     @StateObject private var state = AppState()
 
     init() {
-        // 上次没续完的分片超过一天就没人会再来要了，启动时清一次
-        ChunkStore.purgeExpired()
+        // 启动时清一次分片：过期的删掉，总量超 1GB 的从最旧的开始删
+        ChunkStore.purge()
     }
 
     var body: some Scene {

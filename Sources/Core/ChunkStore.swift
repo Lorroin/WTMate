@@ -79,25 +79,61 @@ enum ChunkStore {
         }
     }
 
-    /// App 启动时清一次：超过 72 小时的分片基本不会再来续了，白占空间。
-    /// 留三天而不是一天 —— 周末下到一半断掉，周一回来还想接着下是常事。
-    static func purgeExpired(hours: Double = 72) {
+    /// 启动时清一次分片。两个维度都要管：
+    ///
+    /// 1. **时间兜底**：超过 72 小时的一律删。
+    ///    留三天是为了周末场景 —— 周五晚下到一半断掉，周日/周一回来还想接着下。
+    ///
+    /// 2. **空间兜底**：总量超过 1 GB 时，从最旧的开始删。
+    ///    这一条才是关键。单个文件最大 4 GB 会走分片，
+    ///    一次「分片失败 + 退回单连接成功」就能在 Caches 里压几个 GB，
+    ///    只按时间清的话这些垃圾要躺满三天。
+    ///
+    /// 光缩短时间没用 —— 峰值占用不会因为 72h 变 48h 而下降，
+    /// 只是把同一份垃圾早一点删掉，代价是续传窗口变窄。
+    static func purge(hours: Double = 72, maxBytes: Int64 = 1 << 30) {
         let dir = directory
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: dir,
-            includingPropertiesForKeys: [.contentModificationDateKey]
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
         ) else { return }
 
         let deadline = Date().addingTimeInterval(-hours * 3600)
-        var removed = 0
+
+        // ── 1. 时间兜底
+        var survivors: [(url: URL, date: Date, size: Int64)] = []
+        var removedByAge = 0
+
         for f in files {
-            guard let date = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { continue }
+            let values = try? f.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let date = values?.contentModificationDate ?? .distantPast
+            let size = Int64(values?.fileSize ?? 0)
+
             if date < deadline {
                 try? FileManager.default.removeItem(at: f)
-                removed += 1
+                removedByAge += 1
+            } else {
+                survivors.append((f, date, size))
             }
         }
-        if removed > 0 { print("[ChunkStore] 清理过期分片 \(removed) 个") }
+
+        // ── 2. 空间兜底：从最旧的开始删，删到上限以内
+        var total = survivors.reduce(Int64(0)) { $0 + $1.size }
+        var removedBySize = 0
+
+        if total > maxBytes {
+            for item in survivors.sorted(by: { $0.date < $1.date }) {
+                if total <= maxBytes { break }
+                try? FileManager.default.removeItem(at: item.url)
+                total -= item.size
+                removedBySize += 1
+            }
+        }
+
+        if removedByAge + removedBySize > 0 {
+            let left = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+            print("[ChunkStore] 清理分片：过期 \(removedByAge) 个 / 超量 \(removedBySize) 个，剩余 \(left)")
+        }
     }
 
     /// 当前占用的字节数（设置页展示用）
