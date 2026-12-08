@@ -127,6 +127,16 @@ struct ParseResult: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// 只说「1 条失败」没用 —— 用户要知道是哪一条、为什么，才能决定重试还是放弃。
+struct BatchFailure: Identifiable, Hashable {
+    let id = UUID()
+    let url: String
+    let reason: String
+    /// 取自 ParseError.kind：business_error / risk_control / upstream_changed / network_error …
+    /// 保存失败用 save_error
+    let kind: String
+}
+
 // MARK: - 字符串小工具
 
 extension Optional where Wrapped == String {
