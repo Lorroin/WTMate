@@ -129,7 +129,27 @@ final class MediaDownloader: @unchecked Sendable {
                                         filename: "audio-\(asset.id.uuidString.prefix(8)).m4a",
                                         progress: nil)
 
-            let (videoLocal, audioLocal) = try await (videoTask, audioTask)
+            // 分开 await，谁先失败就先把已经落盘的另一个删掉。
+            // 直接 `try await (videoTask, audioTask)` 的话，视频失败时
+            // 音频已经写进 Downloads 却没人管，白白占空间。
+            let videoLocal: URL
+            do {
+                videoLocal = try await videoTask
+            } catch {
+                // 等音频那一路收尾，拿到结果后立刻清掉
+                if let leftover = try? await audioTask {
+                    try? FileManager.default.removeItem(at: leftover)
+                }
+                throw error
+            }
+
+            let audioLocal: URL
+            do {
+                audioLocal = try await audioTask
+            } catch {
+                try? FileManager.default.removeItem(at: videoLocal)
+                throw error
+            }
 
             let output = downloadsDirectory.appendingPathComponent("mux-" + asset.safeFileName)
             do {
@@ -170,7 +190,10 @@ final class MediaDownloader: @unchecked Sendable {
                 try await downloadChunked(url, headers: headers, size: probe.size, to: dest, progress: progress)
                 return dest
             } catch {
-                // 分片任何一步失败 → 清掉半成品，退回单连接
+                // 分片失败 → 清掉半成品目标文件，退回单连接重下。
+                // 已完成的分片故意不删：它们靠大小校验判定有效性，
+                // 下次下同一资源能直接复用；坏片则会被判无效重下，
+                // 残留的垃圾由 ChunkStore.purgeExpired 在 72 小时后清掉。
                 try? FileManager.default.removeItem(at: dest)
             }
         }
@@ -254,7 +277,7 @@ final class MediaDownloader: @unchecked Sendable {
         count = min(max(count, 2), Config.maxChunks)
         let chunk = size / Int64(count)
 
-        let storeKey = ChunkStore.key(for: url)
+        let storeKey = ChunkStore.key(for: url, size: size)
 
         // 先看哪些片已经在磁盘上，只下缺的
         var ready: [Int: URL] = [:]
@@ -402,6 +425,9 @@ final class MediaDownloader: @unchecked Sendable {
         if let files = try? fm.contentsOfDirectory(at: downloadsDirectory, includingPropertiesForKeys: nil) {
             for f in files { try? fm.removeItem(at: f) }
         }
+        // 分片和成品占的是同一份空间预算。
+        // 只清 Downloads 的话，用户点完「清空」以为释放了，Caches 里其实还压着一堆 .part
+        ChunkStore.clearAll()
     }
 
     var downloadsSizeBytes: Int {

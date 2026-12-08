@@ -259,6 +259,12 @@ struct SettingsView: View {
         formatter.allowedUnits = [.useMB, .useGB]
         formatter.countStyle = .file
         storageText = formatter.string(fromByteCount: Int64(bytes))
+
+        // 分片单独算一份：它们藏在 Caches 里，用户平时看不到，但确实占空间
+        let chunks = ChunkStore.totalBytes
+        if chunks > 0 {
+            storageText += "（另有分片缓存 " + formatter.string(fromByteCount: chunks) + "）"
+        }
     }
 }
 

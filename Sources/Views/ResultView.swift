@@ -163,6 +163,14 @@ struct AssetRow: View {
                         .padding(.vertical, 1)
                         .background(platformColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
 
+                    // 作者名：文件名里带着，界面上也让用户看得见是谁发的
+                    if let who = asset.author?.nonEmptyTrimmed {
+                        Text("@\(who)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
                     if !asset.note.isEmpty {
                         Text(asset.note)
                             .font(.caption2)

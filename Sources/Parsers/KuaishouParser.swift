@@ -53,7 +53,7 @@ final class KuaishouParser: MediaParser {
                 ?? html.firstMatch(#""author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]{1,40})""#)
             return ParseResult(platform: platform.displayName,
                                title: title,
-                               author: (author?.trimmed.isEmpty == false) ? author!.trimmed : nil,
+                               author: author?.nonEmptyTrimmed,
                                sourceURL: url,
                                assets: assets)
         }

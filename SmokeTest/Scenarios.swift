@@ -468,13 +468,35 @@ private func scenariosChunks() {
     let urlA = URL(string: "https://v3-web.douyinvod.com/abc/def.mp4?expire=1")!
     let urlB = URL(string: "https://v3-web.douyinvod.com/abc/ghi.mp4")!
 
-    let keyA = ChunkStore.key(for: urlA)
-    let keyA2 = ChunkStore.key(for: urlA)
-    let keyB = ChunkStore.key(for: urlB)
-
+    let keyA = ChunkStore.key(for: urlA, size: 1000)
+    let keyA2 = ChunkStore.key(for: urlA, size: 1000)
+    let keyB = ChunkStore.key(for: urlB, size: 1000)
     expect("同一个 URL 算出同一个 key", keyA == keyA2, keyA)
     expect("不同 URL 得到不同 key", keyA != keyB)
     expect("key 长度 16", keyA.count == 16, "\(keyA.count)")
+
+    // ── 回归：时效参数每解析一次就变，绝不能进 key
+    //    修之前用完整 URL 做哈希，这里会失败 —— 断点续传因此从来没生效过
+    let expired1 = URL(string: "https://v3-web.douyinvod.com/abc/v.mp4?video_id=v0300&expire=1700000000&sig=aaa")!
+    let expired2 = URL(string: "https://v3-web.douyinvod.com/abc/v.mp4?video_id=v0300&expire=1800000000&sig=bbb")!
+    expect("换了 expire/sig 仍命中同一组分片",
+           ChunkStore.key(for: expired1, size: 1024) == ChunkStore.key(for: expired2, size: 1024))
+
+    let otherVideo = URL(string: "https://v3-web.douyinvod.com/abc/v.mp4?video_id=v9999&expire=1700000000")!
+    expect("不同 video_id 必须区分",
+           ChunkStore.key(for: expired1, size: 1024) != ChunkStore.key(for: otherVideo, size: 1024))
+
+    let bili1 = URL(string: "https://upos-sz.bilivideo.com/x/1.m4s?e=abc&deadline=111&upsig=xx&gen=playurl")!
+    let bili2 = URL(string: "https://upos-sz.bilivideo.com/x/1.m4s?e=def&deadline=222&upsig=yy&gen=playurl")!
+    expect("B站 deadline 变化不影响 key",
+           ChunkStore.key(for: bili1, size: 2048) == ChunkStore.key(for: bili2, size: 2048))
+
+    expect("文件大小不同必须区分",
+           ChunkStore.key(for: expired1, size: 1024) != ChunkStore.key(for: expired1, size: 2048))
+
+    expect("host 不同必须区分",
+           ChunkStore.key(for: URL(string: "https://a.com/x/v.mp4")!, size: 1)
+        != ChunkStore.key(for: URL(string: "https://b.com/x/v.mp4")!, size: 1))
 
     // 分片路径稳定
     let f0 = ChunkStore.file(key: keyA, index: 0)
