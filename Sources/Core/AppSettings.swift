@@ -9,6 +9,7 @@ final class AppSettings: ObservableObject {
         static let endpoint = "parse_api_endpoint"
         static let autoSave = "auto_save_after_parse"
         static let deleteAfterSave = "delete_local_after_save"
+        static let autoParseClipboard = "auto_parse_clipboard"
     }
 
     /// 聚合解析接口，配了就会在平台接口失败时兜底
@@ -27,10 +28,24 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(deleteAfterSave, forKey: Key.deleteAfterSave) }
     }
 
+    /// 切回 App 时自动解析剪贴板里的链接。
+    ///
+    /// 默认开 —— 「复制链接、切回 App 就出结果」是这个工具最省事的一步。
+    /// 但有些时候用户只是想把链接发给别人，这时自动跑起来会碍事，所以给个开关。
+    ///
+    /// 关掉只影响「用户自己复制的」内容；从分享面板进来的链接照样会解析，
+    /// 因为那是明确的操作意图，靠剪贴板上的自定义标记区分。
+    @Published var autoParseClipboard: Bool {
+        didSet { UserDefaults.standard.set(autoParseClipboard, forKey: Key.autoParseClipboard) }
+    }
+
     private init() {
         let d = UserDefaults.standard
         endpoint = d.string(forKey: Key.endpoint) ?? ""
         autoSave = d.bool(forKey: Key.autoSave)
         deleteAfterSave = d.bool(forKey: Key.deleteAfterSave)
+        // 用 object(forKey:) 判断「有没有存过」，否则 bool 对缺失 key 返回 false，
+        // 第一次装 App 时开关会是关的
+        autoParseClipboard = d.object(forKey: Key.autoParseClipboard) as? Bool ?? true
     }
 }

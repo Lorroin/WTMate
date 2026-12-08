@@ -28,7 +28,12 @@ final class ShareViewController: UIViewController {
             if !text.isEmpty {
                 // 双通道：App Group（有授权时生效）+ 剪贴板（无签名 / 无 App Group 时的兜底）
                 AppGroup.pushShareLink(text)
-                UIPasteboard.general.string = text
+                // 带上自定义类型再写剪贴板：主 App 读到这个标记就知道
+                // 这次是用户主动分享的，不该被"自动解析剪贴板"的开关拦住
+                UIPasteboard.general.items = [[
+                    "public.utf8-plain-text": text,
+                    AppGroup.shareMarkerType: "1"
+                ]]
             }
             self.apply(text: text)
         }

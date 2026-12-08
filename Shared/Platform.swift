@@ -7,6 +7,11 @@ enum AppGroup {
 
     private static let pendingKey = "pending_share_links"
 
+    /// 分享扩展写剪贴板时附带的类型标记。
+    /// 主 App 靠它区分「从分享面板来的」和「用户自己复制的」——
+    /// 前者该无条件解析，后者要服从"自动解析剪贴板"开关。
+    static let shareMarkerType = "com.lcs.wtmate.shared"
+
     /// 分享扩展写入
     static func pushShareLink(_ text: String) {
         guard let defaults else { return }

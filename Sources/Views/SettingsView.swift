@@ -120,6 +120,16 @@ struct SettingsView: View {
             }
             .tint(Theme.indigo)
 
+            Toggle(isOn: $settings.autoParseClipboard) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自动解析剪贴板")
+                    Text("复制链接后切回 App 自动开始解析。关掉之后，从分享面板进来的链接仍然会解析。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(Theme.indigo)
+
             Toggle(isOn: $settings.deleteAfterSave) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("保存后清理本地副本")

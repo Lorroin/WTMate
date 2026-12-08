@@ -381,6 +381,11 @@ final class AppState: ObservableObject {
         guard pb.changeCount != lastChange else { return }
         UserDefaults.standard.set(pb.changeCount, forKey: "last_pasteboard_change")
 
+        // 分享扩展写进来的内容带标记，那是明确的操作意图，不受开关影响；
+        // 用户自己复制的才看设置
+        let cameFromShare = pb.items.first?[AppGroup.shareMarkerType] != nil
+        guard cameFromShare || AppSettings.shared.autoParseClipboard else { return }
+
         guard let text = pb.string, text.contains("http"),
               let url = LinkExtractor.looseExtract(from: text),
               MediaPlatform.detect(from: url) != .unknown else { return }
