@@ -154,6 +154,11 @@ final class DouyinParser: MediaParser {
     private func build(item: [String: Any], awemeID: String, original: URL) throws -> ParseResult {
         let desc = (item["desc"] as? String)?.htmlDecoded.trimmed
         let title = (desc?.isEmpty == false ? desc! : "抖音作品-\(awemeID.prefix(8))")
+        // 作者优先取 item.author（结构稳定），嗅探器只是兜底
+        let author = (item["author"] as? [String: Any])
+            .flatMap { ($0["nickname"] as? String).flatMap { $0.trimmed.isEmpty ? nil : $0.trimmed }
+                    ?? ($0["unique_id"] as? String) }
+            ?? ParseResult.sniffAuthor(from: item)
         var assets: [MediaAsset] = []
 
         let headers: [String: String] = [
@@ -241,6 +246,7 @@ final class DouyinParser: MediaParser {
 
         return ParseResult(platform: platform.displayName,
                            title: title,
+                           author: author,
                            sourceURL: original,
                            assets: assets)
     }

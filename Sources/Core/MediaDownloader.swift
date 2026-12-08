@@ -254,33 +254,62 @@ final class MediaDownloader: @unchecked Sendable {
         count = min(max(count, 2), Config.maxChunks)
         let chunk = size / Int64(count)
 
-        let parts: [(Int, URL)] = try await withThrowingTaskGroup(of: (Int, URL).self) { group in
-            for i in 0..<count {
-                let start = Int64(i) * chunk
-                let end = (i == count - 1) ? (size - 1) : (start + chunk - 1)
-                group.addTask { [self] in
-                    let file = try await downloadRange(url, headers: headers, start: start, end: end)
-                    return (i, file)
-                }
-            }
+        let storeKey = ChunkStore.key(for: url)
 
-            var acc: [(Int, URL)] = []
-            do {
-                for try await item in group {
-                    acc.append(item)
-                    // 分片完成度占 90%，剩下的留给拼接
-                    progress?(Double(acc.count) / Double(count) * 0.9)
-                }
-            } catch {
-                for (_, f) in acc { try? FileManager.default.removeItem(at: f) }
-                throw error
+        // 先看哪些片已经在磁盘上，只下缺的
+        var ready: [Int: URL] = [:]
+        var pending: [(index: Int, start: Int64, end: Int64)] = []
+
+        for i in 0..<count {
+            let start = Int64(i) * chunk
+            let end = (i == count - 1) ? (size - 1) : (start + chunk - 1)
+            let expected = end - start + 1
+            let target = ChunkStore.file(key: storeKey, index: i)
+
+            if ChunkStore.isValid(target, expected: expected) {
+                ready[i] = target
+            } else {
+                pending.append((i, start, end))
             }
-            return acc.sorted { $0.0 < $1.0 }
         }
 
-        defer {
-            for (_, f) in parts { try? FileManager.default.removeItem(at: f) }
+        let resumed = ready.count
+        if resumed > 0 {
+            // 已完成的那部分直接计入进度，用户看到的是「从 60% 继续」
+            progress?(Double(resumed) / Double(count) * 0.9)
         }
+
+        if !pending.isEmpty {
+            try await withThrowingTaskGroup(of: (Int, URL).self) { group in
+                for item in pending {
+                    group.addTask { [self] in
+                        let target = ChunkStore.file(key: storeKey, index: item.index)
+                        let file = try await downloadRange(url,
+                                                           headers: headers,
+                                                           start: item.start,
+                                                           end: item.end,
+                                                           destination: target)
+                        return (item.index, file)
+                    }
+                }
+
+                do {
+                    for try await (index, file) in group {
+                        ready[index] = file
+                        progress?(Double(ready.count) / Double(count) * 0.9)
+                    }
+                } catch {
+                    // 失败的分片留着，下次还能续；只清掉这一轮新下坏的文件由上层负责
+                    throw error
+                }
+            }
+        }
+
+        guard ready.count == count else {
+            throw DownloadError.writeFailed("分片不全（\(ready.count)/\(count)）")
+        }
+
+        let ordered = (0..<count).compactMap { ready[$0] }
 
         try? FileManager.default.removeItem(at: dest)
         guard FileManager.default.createFile(atPath: dest.path, contents: nil) else {
@@ -289,7 +318,7 @@ final class MediaDownloader: @unchecked Sendable {
 
         let out = try FileHandle(forWritingTo: dest)
         do {
-            for (_, f) in parts {
+            for f in ordered {
                 let input = try FileHandle(forReadingFrom: f)
                 while true {
                     guard let data = try input.read(upToCount: 1 << 20), !data.isEmpty else { break }
@@ -304,6 +333,10 @@ final class MediaDownloader: @unchecked Sendable {
             throw DownloadError.writeFailed(error.localizedDescription)
         }
 
+        // 拼接成功才清分片。失败的话留着，下次接着续
+        ChunkStore.removeAll(key: storeKey)
+        progress?(1.0)
+
         let written = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
         guard written == size else {
             try? FileManager.default.removeItem(at: dest)
@@ -314,7 +347,8 @@ final class MediaDownloader: @unchecked Sendable {
     private func downloadRange(_ url: URL,
                                headers: [String: String],
                                start: Int64,
-                               end: Int64) async throws -> URL {
+                               end: Int64,
+                               destination: URL) async throws -> URL {
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         req.setValue(UA.iphone, forHTTPHeaderField: "User-Agent")
@@ -333,11 +367,14 @@ final class MediaDownloader: @unchecked Sendable {
             throw DownloadError.rangeUnsupported
         }
 
-        let part = FileManager.default.temporaryDirectory
-            .appendingPathComponent("wtmate-part-\(UUID().uuidString)")
-        try? FileManager.default.removeItem(at: part)
-        try FileManager.default.moveItem(at: tmp, to: part)
-        return part
+        // 直接落到最终分片位置，中途失败也留下已下好的数据
+        try? FileManager.default.removeItem(at: destination)
+        do {
+            try FileManager.default.moveItem(at: tmp, to: destination)
+        } catch {
+            try? FileManager.default.copyItem(at: tmp, to: destination)
+        }
+        return destination
     }
 
     // MARK: 落盘

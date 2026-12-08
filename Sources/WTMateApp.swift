@@ -22,6 +22,11 @@ struct WTMateApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var state = AppState()
 
+    init() {
+        // 上次没续完的分片超过一天就没人会再来要了，启动时清一次
+        ChunkStore.purgeExpired()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -48,8 +48,12 @@ final class KuaishouParser: MediaParser {
             guard !assets.isEmpty else { continue }
 
             let title = extractTitle(html: html) ?? "快手作品-\(photoID.prefix(8))"
+            // 快手把作者塞在 INIT_STATE 里，字段名不稳定，两种都试
+            let author = html.firstMatch(#""userName"\s*:\s*"([^"]{1,40})""#)
+                ?? html.firstMatch(#""author"\s*:\s*\{[^}]*"name"\s*:\s*"([^"]{1,40})""#)
             return ParseResult(platform: platform.displayName,
                                title: title,
+                               author: (author?.trimmed.isEmpty == false) ? author!.trimmed : nil,
                                sourceURL: url,
                                assets: assets)
         }

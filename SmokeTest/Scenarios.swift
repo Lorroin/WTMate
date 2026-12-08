@@ -459,6 +459,80 @@ private func scenariosFailureRecorder() {
     expect("清空后为 0", FailureRecorder.list().isEmpty)
 }
 
+
+// MARK: - 断点续传分片
+
+private func scenariosChunks() {
+    group("ChunkStore")
+
+    let urlA = URL(string: "https://v3-web.douyinvod.com/abc/def.mp4?expire=1")!
+    let urlB = URL(string: "https://v3-web.douyinvod.com/abc/ghi.mp4")!
+
+    let keyA = ChunkStore.key(for: urlA)
+    let keyA2 = ChunkStore.key(for: urlA)
+    let keyB = ChunkStore.key(for: urlB)
+
+    expect("同一个 URL 算出同一个 key", keyA == keyA2, keyA)
+    expect("不同 URL 得到不同 key", keyA != keyB)
+    expect("key 长度 16", keyA.count == 16, "\(keyA.count)")
+
+    // 分片路径稳定
+    let f0 = ChunkStore.file(key: keyA, index: 0)
+    let f0b = ChunkStore.file(key: keyA, index: 0)
+    let f1 = ChunkStore.file(key: keyA, index: 1)
+    expect("同一分片路径不变", f0 == f0b)
+    expect("不同序号路径不同", f0 != f1)
+    expect("分片带 .part 后缀", f0.pathExtension == "part")
+
+    // 校验：写一个大小正确的分片应通过，大小不对应拒绝
+    ChunkStore.removeAll(key: keyA)
+    try? Data(repeating: 0x41, count: 100).write(to: f0)
+    expect("大小吻合时分片有效", ChunkStore.isValid(f0, expected: 100))
+    expect("大小不符时判无效", !ChunkStore.isValid(f0, expected: 99))
+    expect("expected 为 0 时判无效", !ChunkStore.isValid(f0, expected: 0))
+
+    ChunkStore.removeAll(key: keyA)
+    expect("清理后分片不存在", !FileManager.default.fileExists(atPath: f0.path))
+}
+
+// MARK: - 文件名带作者
+
+private func scenariosAuthorFilename() {
+    group("文件名带作者")
+
+    func asset(author: String?, title: String) -> MediaAsset {
+        MediaAsset(kind: .video,
+                   remoteURL: URL(string: "https://example.com/v")!,
+                   title: title,
+                   author: author,
+                   platform: "抖音",
+                   fileExtension: "mp4")
+    }
+
+    let withAuthor = asset(author: "某某某", title: "今天去爬山").safeFileName
+    expect("作者在前", withAuthor.hasPrefix("某某某_今天去爬山"), withAuthor)
+
+    let noAuthor = asset(author: nil, title: "只有标题").safeFileName
+    expect("无作者时只用标题", noAuthor.hasPrefix("只有标题"), noAuthor)
+
+    let emptyAuthor = asset(author: "   ", title: "标题").safeFileName
+    expect("空白作者被忽略", emptyAuthor.hasPrefix("标题"), emptyAuthor)
+
+    let illegal = asset(author: "a/b", title: "c:d").safeFileName
+    expect("作者与标题的非法字符都净化", !illegal.contains("/") && !illegal.contains(":"), illegal)
+
+    let longBoth = asset(author: String(repeating: "作者", count: 30),
+                         title: String(repeating: "标题", count: 30)).safeFileName
+    expect("作者+标题超长被截断（<=72）", longBoth.count <= 72, "\(longBoth.count)")
+
+    // 嗅探器
+    let json: [String: Any] = ["author": ["nickname": "抖音昵称"]]
+    expect("嗅探到 nickname", ParseResult.sniffAuthor(from: json) == "抖音昵称")
+
+    let emptyJSON: [String: Any] = [:]
+    expect("空 JSON 返回 nil", ParseResult.sniffAuthor(from: emptyJSON) == nil)
+}
+
 // MARK: - 入口
 
 func runScenarios() -> (passed: Int, failed: Int, details: [String]) {
@@ -475,6 +549,8 @@ func runScenarios() -> (passed: Int, failed: Int, details: [String]) {
     scenariosHarvest()
     scenariosJSON()
     scenariosFailureRecorder()
+    scenariosChunks()
+    scenariosAuthorFilename()
 
     print("\n----------------------------------------")
     print("场景结果：\(scenarioPassed) 通过 / \(scenarioFailed) 失败")

@@ -113,6 +113,11 @@ final class XiaohongshuParser: MediaParser {
         if title.isEmpty { title = "小红书笔记-\(noteID.prefix(8))" }
         if title.count > 60 { title = String(title.prefix(60)) }
 
+        // 作者：note.user.nickname，嗅探器兜底
+        let author = ((note["user"] as? [String: Any])?["nickname"] as? String)
+            .flatMap { \.trimmed.isEmpty ? nil : \.trimmed }
+            ?? ParseResult.sniffAuthor(from: note)
+
         let h = headers()
         var assets: [MediaAsset] = []
 
@@ -210,7 +215,8 @@ final class XiaohongshuParser: MediaParser {
         }
 
         guard !assets.isEmpty else { return nil }
-        return ParseResult(platform: platform.displayName, title: title, sourceURL: source, assets: assets)
+        return ParseResult(platform: platform.displayName, title: title, author: author,
+                           sourceURL: source, assets: assets)
     }
 
     // MARK: - 正则兜底

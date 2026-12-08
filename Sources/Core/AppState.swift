@@ -114,8 +114,16 @@ final class AppState: ObservableObject {
 
         stage = "请求原站接口…"
         do {
-            let parsed = try await ParserRegistry.shared.parse(text: text)
+            var parsed = try await ParserRegistry.shared.parse(text: text)
             stage = "整理资源…"
+
+            // 把解析结果里的作者名下发到每个 asset，文件名才有「谁发的」
+            if let a = parsed.author?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+                for i in parsed.assets.indices where parsed.assets[i].author == nil {
+                    parsed.assets[i].author = a
+                }
+            }
+
             result = parsed
             // 默认全选：保持「一键全存」的老习惯，用户想挑再取消
             selectedIDs = Set(parsed.assets.map(\.id))
@@ -157,6 +165,7 @@ final class AppState: ObservableObject {
 
         var merged: [MediaAsset] = []
         var firstTitle: String?
+        var firstAuthor: String?
         var failures: [BatchFailure] = []
         var seen = Set<String>()
 
@@ -170,11 +179,14 @@ final class AppState: ObservableObject {
             do {
                 let r = try await ParserRegistry.shared.parse(text: url.absoluteString)
                 if firstTitle == nil { firstTitle = r.title }
+                if firstAuthor == nil { firstAuthor = r.author }
                 for a in r.assets {
+                    var asset = a
+                    if asset.author == nil { asset.author = r.author }
                     // 同一资源可能被重复贴到，按 remoteURL 去重
-                    let key = a.remoteURL.absoluteString
+                    let key = asset.remoteURL.absoluteString
                     if seen.insert(key).inserted {
-                        merged.append(a)
+                        merged.append(asset)
                     }
                 }
             } catch {
@@ -195,6 +207,7 @@ final class AppState: ObservableObject {
         let okCount = links.count - failures.count
         let combined = ParseResult(platform: okCount < links.count ? "批量（\(okCount)/\(links.count)）" : "批量",
                                    title: firstTitle ?? "\(merged.count) 项资源",
+                                   author: firstAuthor,
                                    sourceURL: links[0],
                                    assets: merged)
         result = combined

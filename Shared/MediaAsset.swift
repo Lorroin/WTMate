@@ -33,6 +33,10 @@ struct MediaAsset: Identifiable, Codable, Hashable, Sendable {
     var audioURL: URL?
     var coverURL: URL?
     var title: String = ""
+    /// 作者昵称。存进相册后靠文件名认出「这是谁发的」，过半年翻相册还有意义。
+    /// 用 Optional 而不是 `String = ""`：历史记录里 200 条旧 JSON 没有这个 key，
+    /// 非 optional 会让整份解码失败。
+    var author: String? = nil
     var platform: String = ""
     var fileExtension: String = "mp4"
     /// 下载该资源必须携带的请求头（Referer / Cookie 等）
@@ -54,13 +58,29 @@ struct MediaAsset: Identifiable, Codable, Hashable, Sendable {
     }
 
     /// 安全的落盘文件名（不含路径分隔符与非法字符）
+    ///
+    /// 形如 `作者_标题_ab12cd.mp4`。带上作者是刻意的 ——
+    /// 存进相册后系统只认文件名，不记来源，半年后至少知道是谁发的。
     var safeFileName: String {
-        var base = title.isEmpty ? platform + "-" + id.uuidString.prefix(8) : title
+        var pieces: [String] = []
+        if let a = author?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+            pieces.append(a)
+        }
+        if !title.isEmpty {
+            pieces.append(title)
+        }
+
+        var base = pieces.isEmpty
+            ? platform + "-" + id.uuidString.prefix(8)
+            : pieces.joined(separator: "_")
+
         let illegal = CharacterSet(charactersIn: "\\/:*?\"<>|\n\r\t")
         base = base.components(separatedBy: illegal).joined(separator: "_")
         base = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 作者 + 标题可能很长，60 字符足够辨认，也不会撞文件系统限制
         if base.count > 60 { base = String(base.prefix(60)) }
         if base.isEmpty { base = "media-" + id.uuidString.prefix(8) }
+
         let short = String(id.uuidString.prefix(6))
         return "\(base)_\(short).\(effectiveExtension)"
     }
@@ -71,11 +91,30 @@ struct ParseResult: Identifiable, Codable, Hashable, Sendable {
     var id: UUID = UUID()
     var platform: String
     var title: String
+    /// 作者昵称。解析时填一次，AppState 会下发给每个 asset
+    var author: String? = nil
     var sourceURL: URL
     var assets: [MediaAsset]
     var createdAt: Date = Date()
     /// 是否来自本地缓存（30 分钟内解析过的同一链接）
     var cached: Bool? = nil
+
+    /// 从平台返回的 JSON 里嗅探作者昵称。
+    /// 各平台字段名不统一（nickname / userName / screen_name / owner.name），
+    /// 这里按优先级递归找，找不到就返回 nil，不猜。
+    static func sniffAuthor(from json: Any) -> String? {
+        let candidates = ["nickname", "nickName", "userName", "screen_name",
+                          "authorName", "author_name", "name"]
+        for key in candidates {
+            guard let v = JSONExtractor.firstValue(whereKeyContains: key, in: json) as? String else { continue }
+            let s = v.trimmed
+            // "name" 太泛，容易抓到接口名、字段名之类，长度和内容上再筛一道
+            if s.isEmpty || s.count > 40 { continue }
+            if key == "name" && (s.contains("http") || s.contains("/")) { continue }
+            return s
+        }
+        return nil
+    }
 
     var videoCount: Int { assets.filter { $0.kind == .video }.count }
     var imageCount: Int { assets.filter { $0.kind == .image }.count }
