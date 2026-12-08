@@ -492,10 +492,25 @@ enum AudioVideoMerger {
         export.outputFileType = .mp4
         export.shouldOptimizeForNetworkUse = true
 
+        // 导出本身没有超时机制，卡住就会一直挂在这里，
+        // 调用方（保存按钮）永远停在「保存中」。用看门狗兜底。
+        let watchdog = Task {
+            try? await Task.sleep(nanoseconds: 120_000_000_000)   // 2 分钟
+            if export.status == .exporting || export.status == .waiting {
+                export.cancelExport()
+            }
+        }
+        defer { watchdog.cancel() }
+
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             export.exportAsynchronously {
                 cont.resume()
             }
+        }
+
+        if export.status == .cancelled {
+            try? FileManager.default.removeItem(at: output)
+            throw DownloadError.mergeFailed("合并超时（超过 2 分钟），已中断。可以重试一次")
         }
 
         guard export.status == .completed else {
