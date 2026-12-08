@@ -45,8 +45,9 @@ enum ChunkStore {
         }
     }
 
-    /// App 启动时清一次：超过 24 小时的分片没人会再来续了，白占空间
-    static func purgeExpired(hours: Double = 24) {
+    /// App 启动时清一次：超过 72 小时的分片基本不会再来续了，白占空间。
+    /// 留三天而不是一天 —— 周末下到一半断掉，周一回来还想接着下是常事。
+    static func purgeExpired(hours: Double = 72) {
         let dir = directory
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: dir,
