@@ -318,7 +318,7 @@ jobs:
 
           \`$(basename "$IPA")\` · $(du -h "$IPA" | cut -f1) · SHA256 \`${SHA}\`
 
-          完整说明见 https://github.com/${GITHUB_REPOSITORY}#二把-ipa-装到-iphone"
+          完整说明见 https://github.com/${GITHUB_REPOSITORY}"
 
           gh release create "$TAG" "$IPA" build/*.sha256 \
             --repo "$GITHUB_REPOSITORY" \
