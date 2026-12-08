@@ -312,27 +312,34 @@ final class AppState: ObservableObject {
         var firstError: String?
         let maxConcurrent = 3       // 并发保存：既快又不至于把 CDN 打出限流
 
-        await withTaskGroup(of: (UUID, String?).self) { group in
+        await withTaskGroup(of: (MediaAsset, String?).self) { group in
             var iterator = list.makeIterator()
 
             for _ in 0..<maxConcurrent {
                 guard let asset = iterator.next() else { break }
-                group.addTask { (asset.id, await Self.saveOne(asset)) }
+                group.addTask { (asset, await Self.saveOne(asset)) }
             }
 
-            while let (id, error) = await group.next() {
+            while let (asset, error) = await group.next() {
                 done += 1
                 batchProgress = (done, list.count)
 
                 if let error {
                     failed += 1
                     if firstError == nil { firstError = error }
+                    // 保存失败也要落到明细里 —— 只说「3 条里失败 1 条」
+                    // 用户根本不知道该重新点哪一条
+                    batchFailures.append(BatchFailure(
+                        url: asset.remoteURL.absoluteString,
+                        reason: error,
+                        kind: "save_error"
+                    ))
                 } else {
-                    savedIDs.insert(id)
+                    savedIDs.insert(asset.id)
                 }
 
                 if let asset = iterator.next() {
-                    group.addTask { (asset.id, await Self.saveOne(asset)) }
+                    group.addTask { (asset, await Self.saveOne(asset)) }
                 }
             }
         }

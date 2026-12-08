@@ -20,7 +20,7 @@ struct BatchFailureList: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
-                    Text("\(failures.count) 条链接失败")
+                    Text(failures.allSatisfy { $0.kind == "save_error" } ? "\(failures.count) 条保存失败" : "\(failures.count) 条失败")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
                     Spacer()
@@ -70,7 +70,8 @@ struct BatchFailureList: View {
 
                 Spacer()
 
-                if let onRetry {
+                // 「重试这条」走的是重新解析，对保存失败没意义 —— 那条路径不该出现这个按钮
+                if let onRetry, failure.kind != "save_error" {
                     Button("重试这条") {
                         onRetry(failure.url)
                     }
@@ -121,6 +122,7 @@ struct BatchFailureList: View {
         case "network_error": return "网络"
         case "invalid_link": return "链接"
         case "unsupported": return "不支持"
+        case "save_error": return "保存"
         default: return "错误"
         }
     }
@@ -132,6 +134,7 @@ struct BatchFailureList: View {
         case "upstream_changed": return .red
         case "network_error": return .blue
         case "invalid_link", "unsupported": return .purple
+        case "save_error": return .orange
         default: return .secondary
         }
     }

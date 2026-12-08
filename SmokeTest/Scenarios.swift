@@ -574,6 +574,18 @@ private func scenariosAuthorFilename() {
     expect("空 JSON 返回 nil", ParseResult.sniffAuthor(from: emptyJSON) == nil)
 }
 
+
+// MARK: - 保存失败明细
+
+private func scenariosSaveFailure() {
+    group("保存失败明细")
+
+    // 这条路径之前只记了「失败 1 条」，用户不知道该重哪一条
+    let f = BatchFailure(url: "https://example.com/v.mp4", reason: "网络中断", kind: "save_error")
+    expect("保存失败有独立 kind", f.kind == "save_error")
+    expect("url 可用于重新定位", f.url.contains("v.mp4"))
+    expect("reason 是人话", !f.reason.isEmpty)
+}
 // MARK: - 入口
 
 func runScenarios() -> (passed: Int, failed: Int, details: [String]) {
@@ -592,6 +604,7 @@ func runScenarios() -> (passed: Int, failed: Int, details: [String]) {
     scenariosFailureRecorder()
     scenariosChunks()
     scenariosAuthorFilename()
+    scenariosSaveFailure()
 
     print("\n----------------------------------------")
     print("场景结果：\(scenarioPassed) 通过 / \(scenarioFailed) 失败")
