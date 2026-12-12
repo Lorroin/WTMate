@@ -15,7 +15,7 @@ struct AssetPreviewView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                if asset.kind == .image {
+                if asset.kind == .image || asset.kind == .livePhoto {
                     imageBody
                 } else if asset.kind == .audio {
                     audioBody

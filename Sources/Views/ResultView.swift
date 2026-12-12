@@ -197,6 +197,7 @@ struct AssetRow: View {
         case .video: return "视频"
         case .image: return "图片"
         case .audio: return "音频"
+        case .livePhoto: return "实况"
         }
     }
 

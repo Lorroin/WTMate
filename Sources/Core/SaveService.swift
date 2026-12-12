@@ -40,6 +40,24 @@ enum SaveService {
         }
     }
 
+
+    // MARK: 保存实况照片
+
+    /// 实况照片 = 静态图 + 配套 MOV，必须一次性配对写入，
+    /// 拆成两次 addResource 会得到「一张照片」+「一段视频」两个独立资产。
+    static func saveLivePhoto(photo: URL, video: URL) async throws {
+        guard await requestPermission() else { throw SaveError.permissionDenied }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, fileURL: photo, options: nil)
+                request.addResource(with: .pairedVideo, fileURL: video, options: nil)
+            }
+        } catch {
+            throw SaveError.failed("实况照片写入失败：\(error.localizedDescription)")
+        }
+    }
+
     // MARK: 保存视频
 
     static func saveVideo(at fileURL: URL) async throws {
@@ -115,6 +133,19 @@ enum SaveService {
     /// 统一入口：先落本地，再按类型写相册
     /// progress 在 0…1 之间，来自下载器的 `didWriteData`
     static func save(asset: MediaAsset, progress: ((Double) -> Void)? = nil) async throws {
+        // 实况要下两个文件，走单独的分支
+        if asset.kind == .livePhoto {
+            let pair = try await MediaDownloader.shared.downloadLivePhoto(asset, progress: progress)
+            defer {
+                if AppSettings.shared.deleteAfterSave {
+                    try? FileManager.default.removeItem(at: pair.photo)
+                    try? FileManager.default.removeItem(at: pair.video)
+                }
+            }
+            try await saveLivePhoto(photo: pair.photo, video: pair.video)
+            return
+        }
+
         let local = try await MediaDownloader.shared.download(asset, progress: progress)
         switch asset.kind {
         case .video:
@@ -124,6 +155,8 @@ enum SaveService {
         case .audio:
             // 音频不进相册，保留在「文件」App 的 Downloads 里
             break
+        case .livePhoto:
+            break   // 上面已提前处理
         }
 
         // 写进相册后清掉本地副本。音频例外 —— 它本来就要靠「文件」导出去。

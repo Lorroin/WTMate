@@ -336,6 +336,42 @@ enum ParseHelpers {
         return decoded
     }
 
+
+    /// 从图集条目里挖出"配套短视频"地址 —— 有它才是实况照片，没有就是普通图片。
+    ///
+    /// 各平台字段名不统一（抖音叫 video、小红书叫 live_photo），
+    /// 这里按「精确键 → 常见嵌套」两级找，不做泛化扫描：
+    /// 图集条目里常有封面视频、预加载片段，扫太宽会把普通图片误判成实况。
+    static func pairedVideoURL(in node: [String: Any]) -> URL? {
+        let scalarKeys = [
+            "live_photo", "livePhoto", "live_photo_url", "livePhotoUrl",
+            "video_url", "videoUrl", "video", "play_url", "playUrl"
+        ]
+        for key in scalarKeys {
+            if let s = node[key] as? String, s.hasPrefix("http"),
+               let u = URL(string: s.htmlDecoded) {
+                return u
+            }
+        }
+
+        // 嵌套结构：{ "video": { "url_list": [...] } } 或 { "play_addr": { "url": "..." } }
+        let nestedKeys = ["video", "live_photo", "livePhoto", "play_addr", "playAddr", "play_url", "playUrl"]
+        for key in nestedKeys {
+            guard let d = node[key] as? [String: Any] else { continue }
+            if let list = d["url_list"] as? [String], let last = list.last,
+               let u = URL(string: last.htmlDecoded) {
+                return u
+            }
+            for inner in ["url", "uri", "src", "playUrl", "play_url"] {
+                if let s = d[inner] as? String, s.hasPrefix("http"),
+                   let u = URL(string: s.htmlDecoded) {
+                    return u
+                }
+            }
+        }
+        return nil
+    }
+
     /// 文件名用的扩展名推断
     static func fileExtension(for url: URL) -> String {
         let ext = url.pathExtension.lowercased()

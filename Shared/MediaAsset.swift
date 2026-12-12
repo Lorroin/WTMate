@@ -5,12 +5,16 @@ enum MediaKind: String, Codable, Hashable {
     case video
     case image
     case audio
+    /// 实况照片：一张静态图 + 一段配套短视频。
+    /// 存相册时必须两个资源配对写入，只给图就退化成普通照片。
+    case livePhoto
 
     var label: String {
         switch self {
         case .video: return "视频"
         case .image: return "图片"
         case .audio: return "音频"
+        case .livePhoto: return "实况"
         }
     }
 
@@ -19,6 +23,7 @@ enum MediaKind: String, Codable, Hashable {
         case .video: return "play.rectangle.fill"
         case .image: return "photo.fill"
         case .audio: return "music.note"
+        case .livePhoto: return "livephoto"
         }
     }
 }
@@ -31,6 +36,9 @@ struct MediaAsset: Identifiable, Codable, Hashable, Sendable {
     var remoteURL: URL
     /// DASH 分离音频（B 站高清流），不为空时下载后自动合并
     var audioURL: URL?
+    /// 实况照片的配套短视频（MOV）。
+    /// 只有 kind == .livePhoto 时才有值；下载完要和主图一起交给 PhotoKit 配对。
+    var pairedVideoURL: URL?
     var coverURL: URL?
     var title: String = ""
     /// 作者昵称。存进相册后靠文件名认出「这是谁发的」，过半年翻相册还有意义。
@@ -54,6 +62,7 @@ struct MediaAsset: Identifiable, Codable, Hashable, Sendable {
         case .video: return "mp4"
         case .image: return "jpg"
         case .audio: return "mp3"
+        case .livePhoto: return "heic"      // 主图；真实后缀仍优先看 fileExtension
         }
     }
 

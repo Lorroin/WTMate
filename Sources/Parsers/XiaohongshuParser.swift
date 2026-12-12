@@ -133,14 +133,16 @@ final class XiaohongshuParser: MediaParser {
             if urlStr == nil { urlStr = img["urlPre"] as? String }
             if urlStr == nil { urlStr = img["url"] as? String }
             guard let s = urlStr, let u = URL(string: s.htmlDecoded) else { continue }
-            assets.append(MediaAsset(kind: .image,
+            let paired = ParseHelpers.pairedVideoURL(in: img)
+            assets.append(MediaAsset(kind: paired != nil ? .livePhoto : .image,
                                      remoteURL: u,
+                                     pairedVideoURL: paired,
                                      coverURL: u,
                                      title: "\(title)_\(idx + 1)",
                                      platform: platform.displayName,
                                      fileExtension: ParseHelpers.fileExtension(for: u),
                                      headers: h,
-                                     note: "第 \(idx + 1) 张"))
+                                     note: paired != nil ? "第 \(idx + 1) 张 · 实况" : "第 \(idx + 1) 张"))
         }
 
         // 视频

@@ -181,14 +181,17 @@ final class DouyinParser: MediaParser {
                 urlStr = s
             }
             guard let s = urlStr, let mediaURL = URL(string: s.htmlDecoded) else { continue }
-            assets.append(MediaAsset(kind: .image,
+            // 条目里带配套短视频就是实况照片
+            let paired = ParseHelpers.pairedVideoURL(in: img)
+            assets.append(MediaAsset(kind: paired != nil ? .livePhoto : .image,
                                      remoteURL: mediaURL,
+                                     pairedVideoURL: paired,
                                      coverURL: mediaURL,
                                      title: "\(title)_\(idx + 1)",
                                      platform: platform.displayName,
                                      fileExtension: ParseHelpers.fileExtension(for: mediaURL),
                                      headers: headers,
-                                     note: "第 \(idx + 1) 张"))
+                                     note: paired != nil ? "第 \(idx + 1) 张 · 实况" : "第 \(idx + 1) 张"))
         }
 
         // 视频
