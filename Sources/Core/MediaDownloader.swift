@@ -129,14 +129,20 @@ final class MediaDownloader: @unchecked Sendable {
         let photoName = asset.safeFileName
         let videoName = "live-" + asset.id.uuidString.prefix(8) + ".mov"
 
+        // 进度只由视频那一路驱动。
+        // 图和视频是并发下的，两边都调 progress 会让进度条来回跳
+        // （图到 30%、视频到 80%，又跳回 35%），看起来像卡住了。
+        // 图片通常就几 MB，先给一个 0.3 的台阶即可。
+        progress?(0.3)
+
         async let photoTask = fetch(asset.remoteURL,
                                     headers: asset.headers,
                                     filename: photoName,
-                                    progress: { p in progress?(p * 0.6) })
+                                    progress: nil)
         async let videoTask = fetch(videoRemote,
                                     headers: asset.headers,
                                     filename: videoName,
-                                    progress: { p in progress?(0.6 + p * 0.4) })
+                                    progress: { p in progress?(0.3 + p * 0.7) })
 
         let photoLocal: URL
         do {

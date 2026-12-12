@@ -126,12 +126,20 @@ struct ParseResult: Identifiable, Codable, Hashable, Sendable {
     }
 
     var videoCount: Int { assets.filter { $0.kind == .video }.count }
-    var imageCount: Int { assets.filter { $0.kind == .image }.count }
+
+    /// 实况对用户来说就是「一张会动的图」，所以并列进图片口径一起算。
+    /// 但统计文案里要单独说，不然「3 张图片」会让人以为存了 3 张静图。
+    var liveCount: Int { assets.filter { $0.kind == .livePhoto }.count }
+    var imageCount: Int { assets.filter { $0.kind == .image || $0.kind == .livePhoto }.count }
 
     var summary: String {
         var parts: [String] = []
         if videoCount > 0 { parts.append("\(videoCount) 个视频") }
-        if imageCount > 0 { parts.append("\(imageCount) 张图片") }
+
+        let stills = imageCount - liveCount
+        if stills > 0 { parts.append("\(stills) 张图片") }
+        if liveCount > 0 { parts.append("\(liveCount) 张实况") }
+
         return parts.isEmpty ? "无资源" : parts.joined(separator: " · ")
     }
 }
