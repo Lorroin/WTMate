@@ -5,10 +5,16 @@ struct HistoryView: View {
 
     @EnvironmentObject private var state: AppState
 
+    /// 清空时先让列表整体卸载，再清数据。
+    /// 直接清的话 SwiftUI 要一次性销毁最多 200 个 row（每个带两组 swipeActions），
+    /// 用户点完会明显愣一下。
+    @State private var isClearing = false
+    @State private var showClearConfirm = false
+
     var body: some View {
         NavigationStack {
             Group {
-                if state.history.records.isEmpty {
+                if state.history.records.isEmpty || isClearing {
                     emptyState
                 } else {
                     List {
@@ -45,11 +51,33 @@ struct HistoryView: View {
             .toolbar {
                 if !state.history.records.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("清空") { state.history.clear() }
+                        Button("清空") { showClearConfirm = true }
                             .foregroundStyle(.red)
+                            .disabled(isClearing)
                     }
                 }
             }
+            .confirmationDialog("清空全部历史记录？",
+                                isPresented: $showClearConfirm,
+                                titleVisibility: .visible) {
+                Button("清空 \(state.history.records.count) 条记录", role: .destructive) {
+                    clearNow()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只删本地记录，相册里已经保存的文件不受影响。")
+            }
+        }
+    }
+
+    /// 两拍清空：这一帧先把列表换成空状态，下一拍再真正删数据。
+    /// 这样 SwiftUI 卸载 List 和清空数组不在同一帧里抢时间。
+    private func clearNow() {
+        guard !isClearing else { return }
+        isClearing = true
+        DispatchQueue.main.async {
+            state.history.clear()
+            isClearing = false
         }
     }
 
@@ -80,8 +108,14 @@ struct HistoryRow: View {
     let record: ParseResult
     @EnvironmentObject private var state: AppState
 
-    private var platform: MediaPlatform {
-        MediaPlatform.allCases.first { $0.displayName == record.platform } ?? .unknown
+    /// 在 init 里算一次就好。
+    /// 原来写成计算属性，body 每次重算都要把 allCases 遍历一遍 ——
+    /// 两百行一起刷新时这点开销会叠起来。
+    private let platform: MediaPlatform
+
+    init(record: ParseResult) {
+        self.record = record
+        self.platform = MediaPlatform.allCases.first { $0.displayName == record.platform } ?? .unknown
     }
 
     var body: some View {
