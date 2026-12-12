@@ -339,7 +339,7 @@ enum ParseHelpers {
     /// 文件名用的扩展名推断
     static func fileExtension(for url: URL) -> String {
         let ext = url.pathExtension.lowercased()
-        if ["mp4", "mov", "m4v", "m3u8", "jpg", "jpeg", "png", "webp", "heic", "mp3", "m4a"].contains(ext) {
+        if ["mp4", "mov", "m4v", "m3u8", "jpg", "jpeg", "png", "webp", "heic", "gif", "mp3", "m4a"].contains(ext) {
             return ext == "jpeg" ? "jpg" : ext
         }
         return "mp4"

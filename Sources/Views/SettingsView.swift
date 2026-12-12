@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var storageText: String = "计算中…"
     @State private var showClearConfirm = false
     @State private var showHelp = false
+    @State private var showBatchTip = false
     @State private var ruleCount: Int = 0
     @State private var sampleCount: Int = 0
 
@@ -231,8 +232,18 @@ struct SettingsView: View {
                 HelpSheet()
             }
 
-            Link(destination: URL(string: "https://www.icloud.com/shortcuts")!) {
-                Label("用「快捷指令」批量解析", systemImage: "wand.and.rays")
+            // 原来这里链到 https://www.icloud.com/shortcuts ——
+            // 那是快捷指令库首页，不是可导入的指令，点了只会提示「导入失败」。
+            // 批量解析本来就在 App 里，直接把用法说清楚比甩个外链有用。
+            Button {
+                showBatchTip = true
+            } label: {
+                Label("怎么一次贴多条链接", systemImage: "list.bullet.rectangle")
+            }
+            .alert("批量解析", isPresented: $showBatchTip) {
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text("把多条分享链接一次性粘进输入框，每行一条。点「解析」会逐条处理、按资源地址自动去重，最后合并成一个结果。哪条失败会单独列出来，可以单条重试。\n\n在抖音等 App 里点「分享 → 无痕下载」也能直接跳过来。")
             }
         } header: {
             Text("使用提示")

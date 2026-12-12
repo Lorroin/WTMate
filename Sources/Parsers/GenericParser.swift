@@ -128,7 +128,7 @@ final class GenericParser: MediaParser {
 
     private func kindFor(_ url: URL) -> MediaKind {
         let ext = url.pathExtension.lowercased()
-        if ["jpg", "jpeg", "png", "webp", "heic"].contains(ext) { return .image }
+        if ["jpg", "jpeg", "png", "webp", "heic", "gif"].contains(ext) { return .image }
         if ["mp3", "m4a", "aac", "wav"].contains(ext) { return .audio }
         return .video
     }

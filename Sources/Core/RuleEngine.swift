@@ -382,7 +382,7 @@ final class RuleBasedParser: MediaParser {
                     guard let u = URL(string: cleaned) else { continue }
                     // 图片链接混进来时跳过
                     let ext = u.pathExtension.lowercased()
-                    if ["jpg", "jpeg", "png", "webp", "heic"].contains(ext) { continue }
+                    if ["jpg", "jpeg", "png", "webp", "heic", "gif"].contains(ext) { continue }
                     assets.insert(MediaAsset(kind: .video,
                                              remoteURL: u,
                                              title: title,

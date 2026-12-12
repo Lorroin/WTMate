@@ -78,6 +78,15 @@ enum SaveService {
                 request.addResource(with: .photo, fileURL: fileURL, options: nil)
             }
         } catch {
+            // 动图绝不能走 PNG 兜底 —— UIImage 只解第一帧，
+            // 那样存进去的是一张静态图，动图就废了。
+            // 改成用原始字节再试一次，PhotoKit 会按 UTI 自己嗅探。
+            if fileURL.pathExtension.lowercased() == "gif",
+               let raw = try? Data(contentsOf: fileURL) {
+                try await saveImage(data: raw)
+                return
+            }
+
             // 兜底：系统不接受该容器时，解码后用 PNG 无损写入。
             // 刻意不用 creationRequestForAsset(from:)——那条路会编成 JPEG，属于二次有损压缩。
             guard let image = UIImage(contentsOfFile: fileURL.path) else {
