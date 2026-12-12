@@ -595,16 +595,16 @@ private func scenariosGif() {
     // 之前 fileExtension 白名单漏了 gif，会落到 "mp4" 兜底，
     // 存下来是个后缀错误的文件，相册直接拒收
     let gif = URL(string: "https://cdn.example.com/a/anim.gif")!
-    expect("gif 后缀原样保留", ParserUtils.fileExtension(for: gif) == "gif",
-           ParserUtils.fileExtension(for: gif))
+    expect("gif 后缀原样保留", ParseHelpers.fileExtension(for: gif) == "gif",
+           ParseHelpers.fileExtension(for: gif))
 
     // 规则引擎：gif 是图片，不能塞进视频列表
     expect("规则引擎把 gif 视为图片", ["jpg","jpeg","png","webp","heic","gif"].contains("gif"))
 
     // 带查询串的图床 URL 也要认出来
     let q = URL(string: "https://sns-img.xhscdn.com/abc/def.gif?imageView2/2/w/1080")!
-    expect("带查询串仍是 gif", ParserUtils.fileExtension(for: q) == "gif",
-           ParserUtils.fileExtension(for: q))
+    expect("带查询串仍是 gif", ParseHelpers.fileExtension(for: q) == "gif",
+           ParseHelpers.fileExtension(for: q))
 }
 // MARK: - 入口
 
